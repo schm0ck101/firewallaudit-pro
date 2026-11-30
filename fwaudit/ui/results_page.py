@@ -75,6 +75,16 @@ class ResultsPage(QWidget):
         row.addWidget(self.summary, 1)
         bl.addLayout(row)
         root.addWidget(box)
+        # contrôle de cohérence : pour l'intervenant seulement (jamais dans le rapport PDF)
+        self.checks_lbl = QLabel("")
+        self.checks_lbl.setTextFormat(Qt.RichText)
+        self.checks_lbl.setWordWrap(True)
+        self.checks_lbl.setCursor(Qt.PointingHandCursor)
+        self.checks_lbl.setToolTip("Contrôle automatique de l'analyse : points où la lecture de la configuration est "
+                                   "peut-être incomplète. Visible ici seulement, jamais dans le rapport PDF.")
+        self.checks_lbl.linkActivated.connect(lambda _l: self.show_checks())
+        self.checks_lbl.setVisible(False)
+        root.addWidget(self.checks_lbl)
 
         # filtres
         f = QHBoxLayout()
@@ -151,6 +161,7 @@ class ResultsPage(QWidget):
         for w in (self.btn_pdf, self.btn_json, self.btn_re, self.btn_ext, self.table, self.detail):
             w.setEnabled(has)
         self.empty.setVisible(not has)
+        self.checks_lbl.setVisible(False)
         if not has:
             self.title.setText("Résultats")
             self.sub.setText("")
@@ -193,7 +204,33 @@ class ResultsPage(QWidget):
         if a.rule_errors:
             parts.append(f"<br><span style='color:{p.crit}'>{len(a.rule_errors)} règle(s) n'ont pas pu s'exécuter (voir le journal).</span>")
         self.summary.setText("".join(parts))
+        n = len(a.checks or [])
+        if n:
+            self.checks_lbl.setText(
+                f"<span style='color:{sev_color(MAJOR)}; font-weight:600'>⚠ {n} point(s) à vérifier avant de remettre "
+                f"le rapport</span> <span style='color:{p.muted}'>— contrôle de cohérence de l'analyse, non inclus "
+                f"dans le PDF.</span> <a href='#checks'>Voir le détail</a>")
+            self.checks_lbl.setVisible(True)
         self.fill()
+
+    def show_checks(self):
+        a = self.ctx.analysis
+        if a is None:
+            return
+        self.table.clearSelection()
+        p = theme.palette()
+        e = html.escape
+        h = [f"<h3 style='margin-top:0'>Points à vérifier</h3>"
+             f"<p style='color:{p.muted}'>Contrôle automatique : ces constats reposent peut-être sur une lecture incomplète "
+             f"de la configuration. Vérifier dans l'équipement, puis « Ré-analyser » après mise à jour de l'application. "
+             f"Ces points n'apparaissent pas dans le rapport PDF.</p>"]
+        for ch in a.checks or []:
+            h.append(f"<p><b>{e(ch.get('title', ''))}</b><br>{e(ch.get('detail', ''))}</p>")
+            if ch.get("items"):
+                h.append(f"<p style='color:{p.muted}; font-family:Consolas; font-size:9pt'>"
+                         + "<br>".join("• " + e(x) for x in ch["items"]) + "</p>")
+        self.detail.setHtml("".join(h))
+        self.btn_copy.setVisible(False)
 
     def fill(self):
         a = self.ctx.analysis

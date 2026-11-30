@@ -10,6 +10,7 @@ sur les audits, les équipements ou les configurations analysés.
 - WatchGuard : alias d'interface résolus en réseaux de l'interface ; adresses internes sans zone rattachées à leur réseau (plus de faux « accès depuis Internet »).
 - WatchGuard : une règle avec inspection (proxy, IPS) couverte par une règle sans inspection n'est plus proposée à la suppression.
 - Règle « tout autoriser » détectée aussi quand elle couvre des réseaux entiers.
+- Contrôle de cohérence de l'analyse : la page Résultats signale les points où la lecture de la configuration est peut-être incomplète (objets non résolus, zones sans réseau, constat « Internet » sur des zones internes, IP publique absente de la configuration). Jamais inclus dans le rapport PDF.
 
 ## 1.0.18
 - Correction : l'application ne démarrait plus en 1.0.17 (module manquant dans l'exécutable).

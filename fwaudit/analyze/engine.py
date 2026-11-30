@@ -22,6 +22,7 @@ class Analysis:
     site: dict
     rules_view: list = field(default_factory=list)      # règles normalisées + constats par règle (onglet « Règles »)
     rule_errors: list[str] = field(default_factory=list)
+    checks: list[dict] = field(default_factory=list)     # contrôle de cohérence (auditeur seulement, jamais dans le PDF)
 
     @property
     def machine(self) -> dict:
@@ -47,12 +48,12 @@ class Analysis:
 
     def to_dict(self) -> dict:
         return {"findings": [f.to_dict() for f in self.findings], "scores": self.scores, "site": self.site,
-                "rules_view": self.rules_view, "rule_errors": self.rule_errors}
+                "rules_view": self.rules_view, "rule_errors": self.rule_errors, "checks": self.checks}
 
     @staticmethod
     def from_dict(d: dict) -> "Analysis":
         return Analysis([Finding.from_dict(x) for x in d.get("findings", [])], d.get("scores", {}), d.get("site", {}),
-                        d.get("rules_view", []), d.get("rule_errors", []))
+                        d.get("rules_view", []), d.get("rule_errors", []), d.get("checks", []))
 
 
 def score(findings: list[Finding]) -> int:
@@ -124,4 +125,15 @@ def analyze(snapshot: dict, prev_snapshot: dict | None = None) -> Analysis:
             "tests": sorted(k for k in c.tests if c.tests.get(k) and k in ("egress", "segmentation", "external")),
             "key": f"{cfg.vendor}|{cfg.hostname or cfg.serial or cfg.source}",
             "public_ips": c.tests.get("public_ips") or [], "meta": {k: v for k, v in c.meta.items() if k != "raw"}}
-    return Analysis(findings, scores, site, view, errors)
+    checks = []
+    try:
+        from . import sanity
+        checks = sanity.check(c, findings)
+    except Exception as exc:              # le contrôle ne doit jamais empêcher l'analyse
+        log.error("Contrôle de cohérence : %s\n%s", exc, traceback.format_exc())
+        errors.append(f"sanity : {exc}")
+    if errors:
+        checks.append({"id": "chk.errors", "title": "Erreurs internes de l'analyse",
+                       "detail": "Certaines vérifications ont échoué : leurs constats sont absents du rapport.",
+                       "items": errors[:12]})
+    return Analysis(findings, scores, site, view, errors, checks)

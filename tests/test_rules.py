@@ -576,3 +576,22 @@ def test_watchguard_interface_alias_and_private_zoneless(tmp_path):
     ids = {f.id: f.severity for f in a.findings}
     assert not [i for i in ids if i.startswith("pol.inbound")], ids
     assert ids.get("pol.wide.2") == MAJOR, ids
+
+
+def test_sanity_flags_internet_finding_from_internal_zones(tmp_path):
+    """Contrôle de cohérence : un constat « depuis Internet » sur une règle qui ne cite que des zones internes
+    (source « tout » faute de réseaux lus) est signalé à l'intervenant ; une config saine n'a aucun point à vérifier."""
+    from fwaudit.fw.sets import AddrSet
+    p = tmp_path / "wg.xml"
+    p.write_text(WG_ITF_ALIAS, encoding="utf-8")
+    cfg = load.from_file(p)[0]
+    assert not run(cfg).checks                                   # lecture correcte : rien à vérifier
+    r = next(x for x in cfg.rules if x.name == "ZONEC-to-SRV-00")
+    r.set_src(AddrSet.any())                                     # simule une mauvaise lecture des objets source
+    r.src_zones = ["Any", "ZONEC"]
+    a = run(cfg)
+    assert any(f.id.startswith("pol.inbound") for f in a.findings)
+    assert "chk.internet_internal" in {ch["id"] for ch in a.checks}
+    # jamais dans le rapport PDF : le générateur n'utilise pas les points à vérifier
+    from fwaudit import report
+    assert ".checks" not in Path(report.__file__).read_text(encoding="utf-8")
