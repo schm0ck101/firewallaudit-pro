@@ -218,6 +218,7 @@ def to_model(text: str, source: str = "") -> FwConfig:
     phase1 = set()
     static_private: dict[str, int] = {}
     static_default: set[str] = set()
+    routed: list[str] = []
     for _vn, vt in vdoms:
         V0 = _Vdom(vt, glob)
         phase1 |= set(V0.sec("config vpn ipsec phase1-interface")) | set(V0.sec("config vpn ipsec phase1"))
@@ -229,6 +230,8 @@ def to_model(text: str, source: str = "") -> FwConfig:
                 static_default.add(_v(rt, "device"))
             elif _private(dst):
                 static_private[_v(rt, "device")] = static_private.get(_v(rt, "device"), 0) + 1
+                routed.append(dst)
+    cfg.routed_nets = sorted(set(routed))
     for name, d in ifaces.items():
         role = _v(d, "role") or ""
         role = {"wan": WAN, "lan": LAN, "dmz": "dmz", "undefined": ""}.get(role, "") or guess_role(name + " " + _v(d, "alias"))

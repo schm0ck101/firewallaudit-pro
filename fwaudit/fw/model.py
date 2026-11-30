@@ -148,6 +148,7 @@ class FwConfig:
     objects_unused: list[str] = field(default_factory=list)
     default_action: str = DENY               # politique implicite en fin de règles
     notes: list[str] = field(default_factory=list)  # avertissements du lecteur (éléments non interprétés)
+    routed_nets: list[str] = field(default_factory=list)   # réseaux privés joignables par route statique (autres sites)
 
     def to_dict(self) -> dict:
         return asdict(self)

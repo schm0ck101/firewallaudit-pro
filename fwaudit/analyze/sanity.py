@@ -17,7 +17,7 @@ from .model import MINOR, Finding
 _RULE_IN_TITLE = re.compile(r"#(\S+) «")
 _FQDN = re.compile(r"^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$", re.I)
 # libellés d'objets internes de lecteurs (alias enveloppés, membres sans adresse lisible)
-_INTERNAL_OBJ = re.compile(r"(\.\d+\.(alm|from|to|snat|pcy)$)|(:\d+$)", re.I)
+_INTERNAL_OBJ = re.compile(r"(\.\d+\.(alm|from|to|snat|pcy)$)|(^[^:]*[a-z][^:]*:\d{1,2}$)", re.I)
 _INTERNET_PREFIX = ("pol.inbound.", "pol.anyany.", "expo.admin.", "expo.nat")
 
 
@@ -134,4 +134,99 @@ def check(c: Ctx, findings: list[Finding]) -> list[dict]:
             "(WAN en DHCP/PPPoE, box en amont, autre sortie…). Vérifier qu'il s'agit bien d'adresses du client avant le "
             "test externe.", extra)
 
+    # 5. publication (NAT) vers une adresse hors de tout réseau interne connu
+    internal_nets = _internal_nets(c)
+    if internal_nets.iv:
+        items = []
+        for n in cfg.nat:
+            if not n.enabled or not n.int_ip:
+                continue
+            ip = str(n.int_ip).split(",")[0].split("-")[0].strip()
+            try:
+                if ipaddress.IPv4Address(ip).is_private and not internal_nets.contains_ip(ip):
+                    items.append(f"« {n.name or n.id} » → {ip}")
+            except ValueError:
+                continue
+        if items:
+            add("chk.nat_unknown", "Publication vers une adresse hors des réseaux du pare-feu",
+                "Ces redirections visent une adresse qui n'appartient à aucun réseau interne lu : objet mal résolu, "
+                "réseau derrière un routeur interne, ou serveur décommissionné ?", items)
+
+    # 6. zones citées par des règles mais introuvables dans la configuration
+    known = set(cfg.zones) | {i.name for i in cfg.interfaces} | {getattr(i, "zone", "") for i in cfg.interfaces}
+    unknown: dict[str, list[str]] = {}
+    for r in c.active:
+        for z in list(r.src_zones) + list(r.dst_zones):
+            if z and z not in known and z.lower() not in ("any", "all", "*", "toutes"):
+                unknown.setdefault(z, []).append(f"#{r.id}")
+    if unknown:
+        add("chk.zone_unknown", "Zones ou interfaces inconnues",
+            "Ces noms sont utilisés par des règles mais ne correspondent à aucune interface ou zone lue : leur rôle "
+            "(interne, Internet, VPN) a été deviné d'après le nom.",
+            [f"« {z} » (règles {', '.join(ids[:6])}{'…' if len(ids) > 6 else ''})" for z, ids in unknown.items()])
+
+    # 7. lecture partielle : beaucoup de règles avec objets introuvables, ou beaucoup d'éléments non reconnus
+    if c.active:
+        bad = [r for r in c.active if any(_INTERNAL_OBJ.search(str(o)) for o in r.src_set.opaque | r.dst_set.opaque)]
+        ratio = len(bad) / len(c.active)
+        if ratio >= 0.1 or len(cfg.notes) >= 10:
+            add("chk.partial", "Lecture de la configuration peut-être partielle",
+                f"{len(bad)} règle(s) active(s) sur {len(c.active)} ({ratio:.0%}) contiennent des objets introuvables"
+                + (f", {len(cfg.notes)} remarque(s) de lecture" if cfg.notes else "")
+                + " : la note et les constats sont moins fiables qu'à l'habitude.",
+                [c.rlabel(r) for r in bad[:8]] + list(cfg.notes[:4]))
+
+    # 8. tests réels lancés depuis un réseau qui ne correspond à aucune interface du pare-feu
+    here = c.tests.get("audit_network") or {}
+    ran = [k for k in ("egress", "segmentation") if c.tests.get(k)]
+    if ran and here and not here.get("interface"):
+        add("chk.audit_net", "Poste d'audit hors des réseaux du pare-feu",
+            f"Les tests réels ({', '.join(ran)}) ont été lancés depuis {here.get('network') or 'un réseau inconnu'}, "
+            "qui ne correspond à aucune interface lue (VPN, partage 4G, autre site…) : leurs résultats ne décrivent "
+            "pas forcément ce pare-feu.")
     return out
+
+
+def _internal_nets(c: Ctx):
+    from ..fw.sets import AddrSet, parse_addr
+    s = AddrSet()
+    for i in c.cfg.interfaces:
+        if not i.enabled or i.role in (WAN, "vpn"):
+            continue
+        for cidr in i.ips:
+            try:
+                r0 = parse_addr(str(ipaddress.IPv4Interface(cidr).network))
+            except ValueError:
+                continue
+            if r0:
+                s = s.union(AddrSet([r0]))
+    for net in c.cfg.routed_nets or []:          # réseaux d'autres sites joints par route statique
+        r0 = parse_addr(net)
+        if r0:
+            s = s.union(AddrSet([r0]))
+    return s
+
+
+def diff(old, new) -> dict | None:
+    """Constats apparus / disparus / changés de gravité entre deux analyses du MÊME audit
+    (après « Ré-analyser » avec une nouvelle version) : repère les effets de bord d'une mise à jour."""
+    def key(a):
+        return {f.id: f for f in a.findings if f.severity >= MINOR}
+    o, n = key(old), key(new)
+    items = []
+    from .model import SEVERITY
+    for fid in sorted(set(o) - set(n)):
+        items.append(f"disparu : {o[fid].title} ({SEVERITY[o[fid].severity].lower()})")
+    for fid in sorted(set(n) - set(o)):
+        items.append(f"nouveau : {n[fid].title} ({SEVERITY[n[fid].severity].lower()})")
+    for fid in sorted(set(o) & set(n)):
+        if o[fid].severity != n[fid].severity:
+            items.append(f"gravité {SEVERITY[o[fid].severity].lower()} → {SEVERITY[n[fid].severity].lower()} : "
+                         f"{n[fid].title}")
+    if not items:
+        return None
+    was, now = (old.site or {}).get("analyzer") or "?", (new.site or {}).get("analyzer") or "?"
+    return {"id": "chk.reanalysis", "title": "Changements après ré-analyse",
+            "detail": f"Même configuration, analysée par la version {was} puis {now} : vérifier que chaque changement "
+                      f"est une correction voulue (note {old.scores.get('global')} → {new.scores.get('global')}).",
+            "items": items[:20]}

@@ -2,7 +2,7 @@
 ; Compilation : build.ps1 (ou ISCC.exe installer\FirewallAuditPro.iss)
 
 #define AppName "FirewallAudit Pro"
-#define AppVersion "1.0.19"
+#define AppVersion "1.0.20"
 #define AppExe "FirewallAuditPro.exe"
 
 [Setup]

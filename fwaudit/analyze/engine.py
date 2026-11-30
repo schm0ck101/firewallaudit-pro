@@ -56,6 +56,14 @@ class Analysis:
                         d.get("rules_view", []), d.get("rule_errors", []), d.get("checks", []))
 
 
+def _version() -> str:
+    try:
+        from .. import config
+        return config.APP_VERSION
+    except Exception:
+        return ""
+
+
 def score(findings: list[Finding]) -> int:
     n = {s: sum(1 for f in findings if f.severity == s) for s in (CRIT, MAJOR, MINOR)}
     pen = min(60, 25 * n[CRIT]) + min(30, 8 * n[MAJOR]) + min(12, 2 * n[MINOR])
@@ -124,7 +132,7 @@ def analyze(snapshot: dict, prev_snapshot: dict | None = None) -> Analysis:
             "vpn": len(cfg.vpn), "admins": len(cfg.admins), "interfaces": [(i.name, i.role, ", ".join(i.ips), i.enabled) for i in cfg.interfaces],
             "tests": sorted(k for k in c.tests if c.tests.get(k) and k in ("egress", "segmentation", "external")),
             "key": f"{cfg.vendor}|{cfg.hostname or cfg.serial or cfg.source}",
-            "public_ips": c.tests.get("public_ips") or [], "meta": {k: v for k, v in c.meta.items() if k != "raw"}}
+            "public_ips": c.tests.get("public_ips") or [], "analyzer": _version(), "meta": {k: v for k, v in c.meta.items() if k != "raw"}}
     checks = []
     try:
         from . import sanity

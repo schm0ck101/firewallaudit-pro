@@ -595,3 +595,23 @@ def test_sanity_flags_internet_finding_from_internal_zones(tmp_path):
     # jamais dans le rapport PDF : le générateur n'utilise pas les points à vérifier
     from fwaudit import report
     assert ".checks" not in Path(report.__file__).read_text(encoding="utf-8")
+
+
+def test_sanity_nat_zone_audit_network_and_reanalysis_diff(tmp_path):
+    """Contrôles : publication vers une adresse hors réseaux, zone inconnue, poste d'audit hors réseaux du pare-feu,
+    et changements entre deux analyses du même audit (effets d'une mise à jour)."""
+    from fwaudit.analyze import sanity
+    from fwaudit.fw.model import Nat
+    p = tmp_path / "wg.xml"
+    p.write_text(WG_ITF_ALIAS, encoding="utf-8")
+    cfg = load.from_file(p)[0]
+    before = run(cfg)
+    cfg.nat.append(Nat(id="n1", name="CAM", int_ip="10.99.0.5", ext_ports="8000"))
+    cfg.rules[1].dst_zones = ["ZONE-INTROUVABLE"]
+    a = run(cfg, {"egress": {"tcp": {"443": {"open": True}}},
+                  "audit_network": {"network": "10.200.0.0/24", "interface": "", "role": "", "ip": "10.200.0.5"}})
+    ids = {ch["id"] for ch in a.checks}
+    assert {"chk.nat_unknown", "chk.zone_unknown", "chk.audit_net"} <= ids, ids
+    d = sanity.diff(before, a)
+    assert d and d["id"] == "chk.reanalysis" and d["items"]
+    assert sanity.diff(before, before) is None

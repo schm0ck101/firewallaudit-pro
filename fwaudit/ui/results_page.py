@@ -430,6 +430,12 @@ class ResultsPage(QWidget):
         if not rec or not rec.get("snapshot"):
             return
         a = analyze(rec["snapshot"], (self.ctx.prev_rec or {}).get("snapshot"))
+        old = self.ctx.analysis
+        if old is not None:                   # effets d'une mise à jour de l'application sur ce même audit
+            from ..analyze import sanity
+            d = sanity.diff(old, a)
+            if d:
+                a.checks.insert(0, d)
         self.ctx.store.update_analysis(rec["id"], a)
         self.ctx.history_changed.emit()
         self.ctx.open(rec["id"])
