@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Structure type d'un Firebox (Fireware 12.x, config.xml de Policy Manager), données fictives :
+<!-- Structure type d'un config.xml de Policy Manager (Fireware), données fictives :
      politiques enveloppées (« X.1.from » / « X.1.to »), firewall 4 = proxy, property 32 = politique système,
      <nat> de la politique -> <nat-list>, alias « .snat », géolocalisation, interfaces VLAN (vif-property),
      agrégat 0.0.0.0, interface BOVPN virtuelle, journalisation distante désactivée. -->

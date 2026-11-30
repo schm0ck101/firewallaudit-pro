@@ -213,9 +213,9 @@ def test_partial_and_empty_inputs():
 
 
 def test_watchguard_real_structure():
-    """Structure type d'un Firebox (Fireware 12.x) : proxys (firewall 4) qui laissent passer, politiques système
+    """Structure type d'un config.xml Fireware : proxys (firewall 4) qui laissent passer, politiques système
     (property 32), NAT porté par la politique, alias enveloppés et imbriqués, géolocalisation, VLAN, agrégat 0.0.0.0."""
-    cfg = load.from_file(CFG / "watchguard_fireware2026.xml")[0]
+    cfg = load.from_file(CFG / "watchguard_fireware.xml")[0]
     roles = {i.name: (i.role, i.ips) for i in cfg.interfaces}
     assert "Any-External" not in roles                                                # zones intégrées : pas des interfaces
     assert roles["OPERATEUR"] == ("wan", ["203.0.113.77/29"]) and roles["vlan-invite"][0] == "guest"
@@ -521,44 +521,44 @@ def test_watchguard_any_optional_without_interface(tmp_path):
 
 WG_ITF_ALIAS = """<profile><for-version>12.12.4</for-version>
 <address-group-list>
- <address-group><name>BORNES.1.alm</name><addr-group-member><member><type>1</type>
+ <address-group><name>APS.1.alm</name><addr-group-member><member><type>1</type>
   <host-ip-addr>192.168.2.82</host-ip-addr></member></addr-group-member></address-group>
  <address-group><name>SRV.1.alm</name><addr-group-member><member><type>1</type>
   <host-ip-addr>192.168.2.3</host-ip-addr></member></addr-group-member></address-group>
 </address-group-list>
 <policy-list>
- <policy><name>MICRO-to-SRV-00</name><property>0</property><service>Any</service><firewall>1</firewall>
-  <from-alias-list><alias>MICRO-to-SRV.1.from</alias></from-alias-list>
+ <policy><name>ZONEC-to-SRV-00</name><property>0</property><service>Any</service><firewall>1</firewall>
+  <from-alias-list><alias>ZONEC-to-SRV.1.from</alias></from-alias-list>
   <to-alias-list><alias>SRV</alias></to-alias-list><log>0</log><enable>1</enable></policy>
- <policy><name>LAN-to-ECOLE-00</name><property>0</property><service>Any</service><firewall>1</firewall>
+ <policy><name>LAN-to-ZONEB-00</name><property>0</property><service>Any</service><firewall>1</firewall>
   <from-alias-list><alias>LAN</alias></from-alias-list>
-  <to-alias-list><alias>ECOLE</alias></to-alias-list><log>1</log><enable>1</enable></policy>
+  <to-alias-list><alias>ZONEB</alias></to-alias-list><log>1</log><enable>1</enable></policy>
 </policy-list>
 <alias-list>
- <alias><name>MICRO-to-SRV.1.from</name><property>16</property><alias-member-list>
-  <alias-member><type>2</type><alias-name>MICRO</alias-name></alias-member>
-  <alias-member><type>2</type><alias-name>BORNES</alias-name></alias-member></alias-member-list></alias>
- <alias><name>BORNES</name><property>0</property><alias-member-list>
-  <alias-member><type>1</type><user>Any</user><address>BORNES.1.alm</address><interface>Any</interface></alias-member>
+ <alias><name>ZONEC-to-SRV.1.from</name><property>16</property><alias-member-list>
+  <alias-member><type>2</type><alias-name>ZONEC</alias-name></alias-member>
+  <alias-member><type>2</type><alias-name>APS</alias-name></alias-member></alias-member-list></alias>
+ <alias><name>APS</name><property>0</property><alias-member-list>
+  <alias-member><type>1</type><user>Any</user><address>APS.1.alm</address><interface>Any</interface></alias-member>
  </alias-member-list></alias>
  <alias><name>SRV</name><property>0</property><alias-member-list>
   <alias-member><type>1</type><user>Any</user><address>SRV.1.alm</address><interface>Any</interface></alias-member>
  </alias-member-list></alias>
- <alias><name>MICRO</name><property>2</property><alias-member-list>
-  <alias-member><type>1</type><user>Any</user><address>Any</address><interface>MICRO</interface></alias-member></alias-member-list></alias>
+ <alias><name>ZONEC</name><property>2</property><alias-member-list>
+  <alias-member><type>1</type><user>Any</user><address>Any</address><interface>ZONEC</interface></alias-member></alias-member-list></alias>
  <alias><name>LAN</name><property>2</property><alias-member-list>
   <alias-member><type>1</type><user>Any</user><address>Any</address><interface>LAN</interface></alias-member></alias-member-list></alias>
- <alias><name>ECOLE</name><property>2</property><alias-member-list>
-  <alias-member><type>1</type><user>Any</user><address>Any</address><interface>ECOLE</interface></alias-member></alias-member-list></alias>
+ <alias><name>ZONEB</name><property>2</property><alias-member-list>
+  <alias-member><type>1</type><user>Any</user><address>Any</address><interface>ZONEB</interface></alias-member></alias-member-list></alias>
 </alias-list>
 <interface-list>
  <interface><name>WAN</name><if-item-list><item><physical-if><enabled>1</enabled><if-property>2</if-property>
   <ip>198.51.100.2</ip><netmask>255.255.255.248</netmask></physical-if></item></if-item-list></interface>
  <interface><name>LAN</name><if-item-list><item><physical-if><enabled>1</enabled><if-property>1</if-property>
   <ip>192.168.2.1</ip><netmask>255.255.255.0</netmask></physical-if></item></if-item-list></interface>
- <interface><name>ECOLE</name><if-item-list><item><physical-if><enabled>1</enabled><if-property>1</if-property>
+ <interface><name>ZONEB</name><if-item-list><item><physical-if><enabled>1</enabled><if-property>1</if-property>
   <ip>192.168.1.1</ip><netmask>255.255.255.0</netmask></physical-if></item></if-item-list></interface>
- <interface><name>MICRO</name><if-item-list><item><physical-if><enabled>1</enabled><if-property>1</if-property>
+ <interface><name>ZONEC</name><if-item-list><item><physical-if><enabled>1</enabled><if-property>1</if-property>
   <ip>192.168.10.1</ip><netmask>255.255.255.0</netmask></physical-if></item></if-item-list></interface>
 </interface-list>
 </profile>"""
@@ -570,7 +570,7 @@ def test_watchguard_interface_alias_and_private_zoneless(tmp_path):
     p = tmp_path / "wg.xml"
     p.write_text(WG_ITF_ALIAS, encoding="utf-8")
     cfg = load.from_file(p)[0]
-    r = next(x for x in cfg.rules if x.name == "MICRO-to-SRV-00")
+    r = next(x for x in cfg.rules if x.name == "ZONEC-to-SRV-00")
     assert not r.src_set.is_any and "Any" not in r.src_zones and "LAN" in r.src_zones
     a = run(cfg)
     ids = {f.id: f.severity for f in a.findings}

@@ -6,7 +6,7 @@ Fichiers lus : network (interfaces, « Protected=1 » = interne), object
 (machines, réseaux, plages, services), objectgroup / servicegroup, Filter/NN
 (politique active d'après Filter/slotinfo) : sections [Filter] et [NAT].
 
-Format lu : sauvegarde SNS 4.x (SN-TEST) : .na chiffrée « sans mot de
+Formats lus : sauvegarde SNS 4.x .na chiffrée « sans mot de
 passe » (AES-128-CBC, clé PBKDF2-SHA256 du mot de passe vide), règles avec
 redirection intégrée (« -> to hôte port … »), objets Network_/Firewall_<interface>,
 groupes imbriqués, services « port/proto », VPN (peer + ph1profile), syslog

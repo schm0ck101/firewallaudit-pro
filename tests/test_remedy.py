@@ -110,7 +110,7 @@ def test_gui_vendors_remedies(tmp_path):
     assert "règle n° 3" in fx["pol.inbound.3"].remedy and "Filtrage et NAT" in fx["pol.inbound.3"].remedy
     assert "Agent SNMP" in fx["sys.snmp.public"].remedy
     coverage(ss)
-    wg = run(load.from_file(CFG / "watchguard_fireware2026.xml")[0])
+    wg = run(load.from_file(CFG / "watchguard_fireware.xml")[0])
     fx = fixes(wg)
     assert "Stratégies de pare-feu" in fx["pol.inbound.3"].remedy and "Any-External" in fx["pol.inbound.3"].remedy
     assert "Envoyer un message de journal" in fx["pol.nolog"].remedy                            # pas le texte syslog

@@ -1,7 +1,7 @@
 """Lecteur WatchGuard Firebox : fichier de configuration XML de Policy Manager
 (File › Save › As File) ou sauvegarde XML de Fireware Web UI.
 
-Éléments lus dans un config.xml (Fireware 12.x) : politiques
+Éléments lus : politiques
 (ordre du fichier ; firewall 1 = autorisée, 2 = refusée, 4 = proxy ; property
 32 = politique système), alias enveloppés « X.1.from / X.1.to » et imbriqués,
 NAT statique porté par la politique (<nat>), géolocalisation, interfaces
@@ -41,7 +41,7 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
     cfg.model = _t(root, ".//base-model") or _t(root, ".//model")
     cfg.version = _t(root, ".//for-version") or _t(root, ".//version")
 
-    # interfaces (relevé sur Fireware 12.x) : <interface-list>/<interface> ; property 4 = zones intégrées (Any,
+    # interfaces (Fireware 12.x et suivants) : <interface-list>/<interface> ; property 4 = zones intégrées (Any,
     # Any-External…) ; type par <if-property> (interface physique) ou <vif-property> (VLAN) : 1 Trusted, 2 External,
     # 3 Optional, 7 membre d'agrégat ; item-type 4 = interface virtuelle BOVPN, 5 = SSL-VPN.
     import ipaddress
