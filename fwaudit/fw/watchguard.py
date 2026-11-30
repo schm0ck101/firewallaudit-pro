@@ -49,6 +49,7 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
     kind_nets: dict[str, AddrSet] = {}           # réseaux par type d'interface (Any-Trusted / Any-Optional)
     kind_seen: set[str] = set()                  # types ayant au moins une interface active
     kind_unknown: set[str] = set()               # … dont une sans adresse lisible
+    itf_nets: dict[str, AddrSet] = {}            # réseaux de chaque interface active (alias d'interface « LAN-X »)
     for itf in (il.findall("interface") if il is not None else root.iter("interface")):
         name = _t(itf, "name")
         if not name or _t(itf, "property") == "4":
@@ -72,6 +73,11 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
         role = {"external": WAN, "2": WAN, "trusted": LAN, "1": LAN, "optional": "dmz", "3": "dmz"}.get(typ)
         kind = {"trusted": "Any-Trusted", "1": "Any-Trusted", "optional": "Any-Optional", "3": "Any-Optional"}.get(typ)
         en = _t(itf, ".//enabled", "1") != "0"
+        if en and itype not in ("4", "5") and kind:        # internes seulement (Trusted / Optional) : derrière
+            for c in ips:                                    # un WAN, « toute adresse » = Internet entier
+                r0 = parse_addr(str(ipaddress.IPv4Interface(c).network))
+                if r0:
+                    itf_nets[name] = itf_nets.get(name, AddrSet()).union(AddrSet([r0]))
         if kind and itype not in ("4", "5") and en:
             kind_seen.add(kind)
             if not ips:
@@ -152,9 +158,13 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
                     a2, z2 = resolve(addr, depth + 1)
                     s = s.union(a2)
                     zones += z2 + ([itf] if itf and itf.lower() != "any" and addr != "Firebox" else [])
+                    if len(zones) == before and not a2.opaque and a2.iv and not a2.is_public():
+                        # adresses privées sans zone : zone = interface(s) dont le réseau les contient
+                        zones += [n for n, ns in itf_nets.items() if ns.intersects(a2)]
                 elif itf and itf.lower() != "any":
                     zones.append(itf)
-                    s = s.union(AddrSet.any())
+                    # « toute adresse de l'interface X » = ses réseaux (sinon tout, faute de mieux)
+                    s = s.union(itf_nets.get(itf) or AddrSet.any())
                 else:
                     s = s.union(AddrSet.any())
                 zoneless = zoneless or len(zones) == before

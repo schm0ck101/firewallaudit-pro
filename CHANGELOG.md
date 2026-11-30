@@ -7,6 +7,9 @@ sur les audits, les équipements ou les configurations analysés.
 - WatchGuard : une zone sans interface active (ex. Any-Optional) n'est plus comptée comme « toute adresse » (sources des règles plus justes, moins de faux constats d'exposition et de redondance).
 - L'IP publique du poste d'audit n'est retenue comme IP du client que s'il est branché sur un de ses réseaux.
 - Fiche du pare-feu : interfaces désactivées signalées.
+- WatchGuard : alias d'interface résolus en réseaux de l'interface ; adresses internes sans zone rattachées à leur réseau (plus de faux « accès depuis Internet »).
+- WatchGuard : une règle avec inspection (proxy, IPS) couverte par une règle sans inspection n'est plus proposée à la suppression.
+- Règle « tout autoriser » détectée aussi quand elle couvre des réseaux entiers.
 
 ## 1.0.18
 - Correction : l'application ne démarrait plus en 1.0.17 (module manquant dans l'exécutable).

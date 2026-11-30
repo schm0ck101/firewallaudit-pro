@@ -4,6 +4,7 @@ journalisation, inspections de sécurité, politique par défaut, hygiène."""
 from __future__ import annotations
 
 from ..fw.model import ALLOW, ANY, DENY, GUEST, IOT, LAN, VPN, WAN
+from ..fw.sets import AddrSet, parse_addr
 from .context import SENSITIVE, Ctx, covers
 from .model import CRIT, INFO, MAJOR, MINOR, POL
 
@@ -15,10 +16,37 @@ def rule(fn):
     return fn
 
 
+def _zone_nets(c: Ctx, zones) -> AddrSet:
+    """Réseaux des interfaces nommées dans ces zones (vide si inconnus)."""
+    import ipaddress
+    s = AddrSet()
+    for i in c.cfg.interfaces:
+        if i.name in (zones or []) and i.enabled:
+            for cidr in i.ips:
+                try:
+                    r0 = parse_addr(str(ipaddress.IPv4Interface(cidr).network))
+                except ValueError:
+                    continue
+                if r0:
+                    s = s.union(AddrSet([r0]))
+    return s
+
+
+def _whole(c: Ctx, a: AddrSet, zones) -> bool:
+    """« tout » au sens de la règle : toute adresse, ou tout le(s) réseau(x) des zones citées
+    (ex. WatchGuard : alias d'interface « LAN-1 » résolu en son réseau)."""
+    if a.is_any:
+        return True
+    zn = _zone_nets(c, zones)
+    return bool(zn.iv) and not a.negate and a.covers(zn)
+
+
 @rule
 def any_any(c: Ctx):
     for r in c.active:
-        if r.action != ALLOW or r.extra_conditions or not (r.src_set.is_any and r.dst_set.is_any and r.svc_set.is_any):
+        if r.action != ALLOW or r.extra_conditions or not r.svc_set.is_any:
+            continue
+        if not (_whole(c, r.src_set, r.src_zones) and _whole(c, r.dst_set, r.dst_zones)):
             continue
         if c.is_windows or c.to_firewall(r) or c.is_default(r):      # politiques par défaut : voir default_matrix
             continue
@@ -150,6 +178,10 @@ def segmentation(c: Ctx):
                         "to_cidr": [a2.describe(2) for n2, a2 in targets if n2 in open_to]})
 
 
+def _inspections(r) -> set[str]:
+    return {str(p).split(":", 1)[0] for p in (r.profiles or [])}
+
+
 @rule
 def shadowed(c: Ctx):
     if c.is_windows:          # pare-feu Windows : le blocage l'emporte toujours, l'ordre des règles ne compte pas
@@ -161,6 +193,11 @@ def shadowed(c: Ctx):
     for j, b in enumerate(rules):
         for a in rules[:j]:
             if covers(a, b):
+                if ("watchguard" in (c.cfg.vendor or "").lower() and a.action == b.action == ALLOW
+                        and _inspections(b) - _inspections(a)):
+                    # b inspecte ce que a laisse passer sans analyse (ex. proxy DNS couvert par « tous ports ») : la
+                    # supprimer retirerait l'inspection si l'ordre réel diffère (ordre automatique Fireware…)
+                    break
                 (redundant if a.action == b.action else masked).append((a, b))
                 break
     for a, b in masked:
