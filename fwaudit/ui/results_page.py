@@ -344,7 +344,7 @@ class ResultsPage(QWidget):
                      + ("<p style='margin-top:2px'><b>Points d'attention</b><br>" + "<br>".join(
                          "• <b>" + e(n.split(" : ", 1)[0]) + "</b> : " + e(n.split(" : ", 1)[-1])
                          for n in (getattr(f, "remedy_notes", None) or [])) + "</p>" if getattr(f, "remedy_notes", None) else "")
-                     f"<pre style='font-family:Consolas; font-size:9pt; white-space:pre-wrap'>{e(f.remedy)}</pre>")
+                     + f"<pre style='font-family:Consolas; font-size:9pt; white-space:pre-wrap'>{e(f.remedy)}</pre>")
         if f.evidence:
             h.append(f"<p><b>Éléments relevés</b></p><p style='color:{p.muted}; font-family:Consolas; font-size:9pt'>"
                      + "<br><br>".join(e(x) for x in f.evidence if x) + "</p>")

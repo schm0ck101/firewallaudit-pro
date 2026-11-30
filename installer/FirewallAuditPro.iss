@@ -1,8 +1,8 @@
-﻿; Installateur Windows de FirewallAudit Pro (Inno Setup 6)
+; Installateur Windows de FirewallAudit Pro (Inno Setup 6)
 ; Compilation : build.ps1 (ou ISCC.exe installer\FirewallAuditPro.iss)
 
 #define AppName "FirewallAudit Pro"
-#define AppVersion "1.0.17"
+#define AppVersion "1.0.18"
 #define AppExe "FirewallAuditPro.exe"
 
 [Setup]

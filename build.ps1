@@ -31,10 +31,16 @@ if (-not $InstallerOnly) {
 if (-not $SkipTests) {
     Write-Host "Tests unitaires..." -ForegroundColor Cyan
     $env:FWAUDIT_DATA_DIR = Join-Path $env:TEMP "fwaudit-build-tests"
-    & $py -m pytest -q tests\test_readers.py tests\test_rules.py tests\test_followup.py tests\test_updater.py
+    & $py -m pytest -q tests\test_imports.py tests\test_readers.py tests\test_rules.py tests\test_followup.py tests\test_updater.py tests\test_remedy.py
     if ($LASTEXITCODE -ne 0) { throw "Les tests ont échoué" }
     Remove-Item Env:\FWAUDIT_DATA_DIR
 }
+
+# Toujours (même avec -SkipTests) : PyInstaller écarte en silence un module
+# qui ne compile pas, et l'exe plante alors au démarrage.
+Write-Host "Compilation des sources..." -ForegroundColor Cyan
+& $py -m compileall -q fwaudit
+if ($LASTEXITCODE -ne 0) { throw "Erreur de syntaxe dans les sources" }
 
 Write-Host "Icône..." -ForegroundColor Cyan
 & $py tools\make_icon.py
