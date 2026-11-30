@@ -34,6 +34,12 @@ def _unfz(t: tuple) -> dict:
     return {k: list(v) if isinstance(v, tuple) else v for k, v in t}
 
 
+def _stable(s) -> str:
+    """Identifiant stable d'une chaîne (hash() de Python change à chaque lancement : suivi et comparaisons perdus)."""
+    import zlib
+    return str(zlib.crc32(str(s).encode("utf-8")))
+
+
 def _ports(spec: str) -> list[tuple[int, int]]:
     out = []
     for part in str(spec or "").replace(" ", "").split(","):
@@ -119,26 +125,49 @@ def published_services(c: Ctx):
                 all_ports_rules = " ; règles : " + ", ".join(f"{r.label()} ({r.svc_set.describe(3)})" for r in allow[:3])
                 ports = [(-1, -1)]                 # ports gérés par des règles à sources limitées : pas « tous les ports »
         sens = sorted({(p, SENSITIVE[p]) for lo, hi in ports for p in SENSITIVE if lo <= p <= hi and SENSITIVE[p][1] >= 3})
-        line = (f"« {n.name or n.id} » : port public {n.ext_ports or 'tous'} ({n.proto}) → {n.int_ip}:{n.int_port or n.ext_ports}"
+        dest = (f"port public {n.ext_ports} ({n.proto}) → {n.int_ip}:{n.int_port or n.ext_ports}" if n.ext_ports else
+                f"NAT 1:1{' ' + n.ext_ip if n.ext_ip else ''} → {n.int_ip} (tous les ports traduits)")
+        line = (f"« {n.name or n.id} » : {dest}"
                 + all_ports_rules
                 + (f", limité à {', '.join(n.src_restrict)}" if n.src_restrict else
                    f", depuis tout le pays {', '.join(geo)}" if geo else ", depuis tout Internet"))
         nref = {"nat": n.id, "nat_name": n.name, "int_ip": n.int_ip, "ports": n.ext_ports, "geo": geo,
-                "rules": [r.id for r in targets(n)]}
+                "rules": [r.id for r in targets(n)],
+                "open_rules": [r.id for r in targets(n) if r.src_set.is_any or r.src_set.is_internet or r.src_set.negate
+                               or r.src_set.geo]}
         if sens and not n.src_restrict:
             crit.append((line, sens if not geo else [(p, (lab, min(sv, 3))) for p, (lab, sv) in sens], nref))
         else:
             info.append(line)
         if not ports and not n.src_restrict:
             crit.append((line + " (TOUS les ports)", [(0, ("tous les ports", 4))], nref))
+    groups: dict[tuple, list] = {}
     for line, sens, nref in crit:
         sev = CRIT if any(s[1] >= 4 for _p, s in sens) else MAJOR
         names = ", ".join(sorted({s[0] for _p, s in sens}))
-        c.add(f"expo.nat.{abs(hash(line)) % 10**8}", EXPO, sev,
-              f"{names} publié sur Internet " + ("(filtré par pays seulement)" if ", depuis tout le pays" in line else "sans restriction"),
-              line, "Service directement attaquable depuis Internet : force brute, failles connues, rançongiciels.",
+        title = (f"{names} publié sur Internet "
+                 + ("(filtré par pays seulement)" if ", depuis tout le pays" in line else "sans restriction"))
+        # déjà signalé par la règle qui l'ouvre (pol.inbound.<règle>, même gravité ou plus) : on complète ce constat
+        opened = nref.get("open_rules") or []
+        same = [f for f in c.findings if opened and any(f.id == f"pol.inbound.{rid}" for rid in opened) and f.severity >= sev]
+        if opened and len({f.id for f in same}) == len(set(opened)):
+            for f in same:
+                if line not in f.evidence:
+                    f.evidence.append(f"Publication : {line}")
+            continue
+        key = tuple(sorted(opened)) if opened else ("nat", nref["nat"])      # regroupe seulement par règles connues
+        groups.setdefault((title, sev, key), []).append((line, nref))
+    for (title, sev, _opened), items in groups.items():
+        first = items[0][1]
+        nref = dict(first)
+        if len(items) > 1:
+            nref["nats"] = [x[1]["nat"] for x in items]
+        c.add(f"expo.nat.{_stable(first['nat'])}", EXPO, sev,
+              title + (f" ({len(items)} publications)" if len(items) > 1 else ""),
+              items[0][0] if len(items) == 1 else f"{len(items)} publications ouvertes par les mêmes règles.",
+              "Service directement attaquable depuis Internet : force brute, failles connues, rançongiciels.",
               "Supprimer la redirection et passer par un VPN avec MFA ; à défaut, restreindre aux adresses sources connues "
-              "et activer IPS + journalisation.", refs=nref)
+              "et activer IPS + journalisation.", [x[0] for x in items] if len(items) > 1 else None, refs=nref)
     if info:
         c.add("expo.nat.list", EXPO, INFO, f"{len(info)} autre(s) service(s) publié(s) sur Internet", "", "",
               "Vérifier que chaque publication est encore nécessaire et maintenue à jour.", info)
@@ -300,3 +329,50 @@ RULES = R
 
 
 _ = MINOR
+
+
+# outils de télémaintenance / RMM : leur console pilote tous les postes gérés (souvent de plusieurs clients)
+_RMM = re.compile(r"n-?able|n-?central|n-?sight|ninja ?(one|rmm)|datto|screen ?connect|connectwise|kaseya|atera|syncro|"
+                  r"teamviewer|anydesk|splashtop|rustdesk|meshcentral|pulseway|naverisk|tactical ?rmm|goto ?resolve", re.I)
+_RMM_PORTS = {8040: "ScreenConnect", 8041: "ScreenConnect", 5721: "Kaseya", 5938: "TeamViewer", 7070: "AnyDesk",
+              21115: "RustDesk", 21116: "RustDesk", 21117: "RustDesk"}
+
+
+def _rmm_name(s: str) -> str:
+    k = re.sub(r"[^a-z]", "", s.lower())
+    names = {"nable": "N-able", "ncentral": "N-able N-central", "nsight": "N-able N-sight", "ninjaone": "NinjaOne",
+             "ninjarmm": "NinjaOne", "datto": "Datto RMM", "screenconnect": "ConnectWise ScreenConnect",
+             "connectwise": "ConnectWise", "kaseya": "Kaseya", "atera": "Atera", "syncro": "Syncro", "teamviewer": "TeamViewer",
+             "anydesk": "AnyDesk", "splashtop": "Splashtop", "rustdesk": "RustDesk", "meshcentral": "MeshCentral",
+             "pulseway": "Pulseway", "naverisk": "Naverisk", "tacticalrmm": "Tactical RMM", "gotoresolve": "GoTo Resolve"}
+    return names.get(k, s)
+
+
+@rule
+def rmm_exposed(c: Ctx):
+    if c.is_windows:
+        return
+    for r in c.active:
+        if r.action != ALLOW or not c.from_wan(r):
+            continue
+        text = " ".join([r.name or ""] + list(r.dst_names or []) + list(getattr(r, "vips", []) or []))
+        m = _RMM.search(text)
+        port_hit = sorted({lab for p, lab in _RMM_PORTS.items() if not r.svc_set.is_any and r.svc_set.has_port(p)}
+                          | {lab for p, lab in _RMM_PORTS.items() if not r.svc_set.is_any and r.svc_set.has_port(p, 17)})
+        if not m and not port_hit:
+            continue
+        product = _rmm_name(m.group(0)) if m else ", ".join(port_hit)
+        open_src = r.src_set.is_any or r.src_set.is_internet or r.src_set.negate
+        sev = (CRIT if open_src and r.svc_set.is_any else MAJOR if open_src or r.src_set.geo else MINOR)
+        title = f"Outil de télémaintenance (RMM « {product} ») joignable depuis Internet : {r.label()}"
+        impact = ("La console d'un outil de télémaintenance pilote tous les postes qu'il gère : sa compromission donne la main "
+                  "sur l'ensemble du parc (et des clients gérés). Ces produits font régulièrement l'objet de failles "
+                  "critiques exploitées en masse.")
+        fix = ("Limiter l'accès Internet aux seuls ports nécessaires aux agents ; console d'administration accessible "
+               "uniquement par VPN ou adresses de confiance ; MFA obligatoire ; mises à jour de sécurité appliquées sans délai.")
+        prev = next((f for f in c.findings if f.id == f"pol.inbound.{r.id}"), None)
+        if prev is not None:                              # même règle déjà signalée : on la requalifie, sans doublon
+            prev.title, prev.severity = title, max(prev.severity, sev)
+            prev.impact, prev.fix = impact, fix
+            continue
+        c.add(f"expo.rmm.{r.id}", EXPO, sev, title, c.describe(r), impact, fix, refs={"rule": r.id})

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import traceback
+import zlib
 from dataclasses import dataclass, field
 
 from . import rules_expo, rules_policy, rules_sys, rules_tests, rules_win
@@ -96,9 +97,9 @@ def analyze(snapshot: dict, prev_snapshot: dict | None = None) -> Analysis:
         log.error("Corrections proposées : %s\n%s", exc, traceback.format_exc())
         errors.append(f"remedy : {exc}")
     for note in c.cfg.notes:
-        c.add(f"sys.note.{abs(hash(note)) % 10**8}", SYS, INFO, "Remarque de lecture de la configuration", note)
+        c.add(f"sys.note.{zlib.crc32(note.encode())}", SYS, INFO, "Remarque de lecture de la configuration", note)
     for e in snapshot.get("errors") or []:
-        c.nc(f"nc.step.{abs(hash(e)) % 10**8}", SYS, "Étape du diagnostic incomplète", e)
+        c.nc(f"nc.step.{zlib.crc32(str(e).encode())}", SYS, "Étape du diagnostic incomplète", e)
     best: dict[str, Finding] = {}
     for f in c.findings:
         if f.id not in best or f.severity > best[f.id].severity:
@@ -109,11 +110,19 @@ def analyze(snapshot: dict, prev_snapshot: dict | None = None) -> Analysis:
     # vue des règles : chaque règle avec les constats qui la citent
     by_rule: dict[str, list] = {}
     for f in findings:
-        for prefix in ("pol.anyany.", "pol.egress.", "pol.wide.", "pol.inbound.", "pol.seg.", "pol.shadow."):
+        for prefix in ("pol.anyany.", "pol.egress.", "pol.wide.", "pol.inbound.", "pol.seg.", "pol.shadow.", "expo.rmm."):
             if f.id.startswith(prefix):
                 rest = f.id[len(prefix):]
                 rid = max((r.id for r in c.cfg.rules if rest == r.id or rest.startswith(r.id + ".")), key=len, default=rest)
                 by_rule.setdefault(rid, []).append([f.severity, f.title])
+    labels = {"pol.dead": "Sans effet (interface désactivée)", "pol.unused": "Jamais utilisée",
+              "pol.stale": "Non utilisée depuis plus de 90 jours"}
+    for f in findings:
+        if f.id in labels:
+            for rid in (f.refs or {}).get("rules") or []:
+                by_rule.setdefault(str(rid), []).append([f.severity, labels[f.id]])
+        for rid in (f.refs or {}).get("open_rules") or []:          # publications : règles qui les ouvrent
+            by_rule.setdefault(str(rid), []).append([f.severity, f.title])
     for f in findings:
         if f.id == "pol.redundant":
             for ev in f.evidence:

@@ -156,7 +156,9 @@ def check(c: Ctx, findings: list[Finding]) -> list[dict]:
             ip = str(n.int_ip).split(",")[0].split("-")[0].strip()
             try:
                 if ipaddress.IPv4Address(ip).is_private and not internal_nets.contains_ip(ip):
-                    items.append(f"« {n.name or n.id} » → {ip}")
+                    off = next((i.name for i in cfg.interfaces if not i.enabled and any(
+                        ipaddress.IPv4Address(ip) in ipaddress.IPv4Interface(x).network for x in i.ips)), "")
+                    items.append(f"« {n.name or n.id} » → {ip}" + (f" (interface « {off} » désactivée)" if off else ""))
             except ValueError:
                 continue
         if items:

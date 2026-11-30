@@ -45,7 +45,7 @@ def notes_for(f: Finding, gen) -> list[tuple[str, str]]:
         itf = next((i for i in gen.cfg.interfaces if i.name == refs.get("iface")), None)
         add(ROLLBACK, (f"accès d'origine sur « {itf.name} » : {' '.join(itf.admin)}" if itf and itf.admin else
                        _orig_rule(gen, refs.get("rule")) or "restaurer la sauvegarde de configuration."))
-    elif fid.startswith("expo.nat.") or fid.startswith("pol.inbound."):
+    elif fid.startswith(("expo.nat.", "pol.inbound.", "expo.rmm.")):
         add(IMPACT, "Les utilisateurs ou prestataires dont l'adresse n'est pas listée perdent l'accès au service publié.")
         add(BEFORE, "Relever dans les journaux les adresses sources réellement utilisées ; prévenir les utilisateurs ; "
                     "idéalement, mettre en place le VPN avant de fermer la publication.")

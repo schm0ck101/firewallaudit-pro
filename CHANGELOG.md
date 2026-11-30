@@ -9,6 +9,11 @@ sur les audits, les équipements ou les configurations analysés.
 - FortiGate multi-VDOM : compteurs d'utilisation lus pour chaque VDOM.
 - FortiGate : exposition des VIP sans redirection de port calculée d'après les services des règles qui les citent ; liaisons inter-VDOM classées selon le routage ; extrait de configuration des règles fiabilisé.
 - Contrôle de cohérence : même constat grave répété en masse.
+- Identifiants des constats stables d'un lancement à l'autre : le suivi (« Fait », commentaires) et les comparaisons entre analyses ne sont plus perdus pour les services publiés.
+- Services publiés : rattachés au constat de la règle qui les ouvre (plus de doublon), publications ouvertes par les mêmes règles regroupées ; libellé « NAT 1:1 ».
+- Outils de télémaintenance (RMM : N-able, ConnectWise ScreenConnect, Kaseya, NinjaOne, TeamViewer, AnyDesk…) joignables depuis Internet : constat dédié.
+- Titre « tout autoriser depuis Internet » lorsque la règle part d'une interface Internet.
+- Rapport PDF : pour les grandes configurations, seules les règles concernées par un constat sont listées.
 
 ## 1.0.20
 - Contrôle de cohérence enrichi : publication vers une adresse hors des réseaux du pare-feu, zones ou interfaces inconnues, lecture partielle de la configuration, tests réels lancés hors des réseaux du pare-feu.

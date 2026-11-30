@@ -433,13 +433,20 @@ def _build_html(rec: dict, analysis: Analysis, rep: dict, prev: Analysis | None,
         if view:
             h.append(_section(n, "Règles analysées", page_break=True))
             n += 1
-            h.append(f"<p class='muted'>{len(view)} règle(s), dans l'ordre d'évaluation. Les règles concernées par un constat sont "
-                     "signalées (●). Les adresses sont celles résolues à partir des objets de la configuration.</p>")
+            big = len(view) > 120
+            shown = [r for r in view if r.get("flags")] if big else view
+            if big:
+                h.append(f"<p class='muted'>{len(view)} règles au total : seules les {len(shown)} règle(s) concernées par un "
+                         "constat sont listées ici, dans l'ordre d'évaluation (liste complète dans l'application et l'export "
+                         "des données). Les adresses sont celles résolues à partir des objets de la configuration.</p>")
+            else:
+                h.append(f"<p class='muted'>{len(view)} règle(s), dans l'ordre d'évaluation. Les règles concernées par un constat sont "
+                         "signalées (●). Les adresses sont celles résolues à partir des objets de la configuration.</p>")
             h.append("<table width='100%' cellspacing='0' cellpadding='0' class='plan' style='margin-top:6px'><thead><tr>"
                      "<th align='left' width='5%'>#</th><th align='left' width='17%'>Nom</th><th align='left' width='8%'>Action</th>"
                      "<th align='left' width='17%'>Zones</th><th align='left' width='17%'>Source</th><th align='left' width='17%'>Destination</th>"
                      "<th align='left' width='19%'>Services</th></tr></thead>")
-            for r in view[:400]:
+            for r in shown[:400]:
                 flags = r.get("flags") or []
                 col = SEV_COLOR[max(f[0] for f in flags)] if flags else INK
                 ink = "#9aa5b1" if not r.get("enabled") else INK

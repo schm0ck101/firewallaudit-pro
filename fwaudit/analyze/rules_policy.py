@@ -52,7 +52,7 @@ def any_any(c: Ctx):
             continue
         sr, dr = c.roles(r.src_zones), c.roles(r.dst_zones)
         if WAN in sr or (ANY in sr and ANY in dr):
-            c.add(f"pol.anyany.{r.id}", POL, CRIT, f"Règle « tout autoriser » depuis toutes les zones : {r.label()}",
+            c.add(f"pol.anyany.{r.id}", POL, CRIT, f"Règle « tout autoriser » depuis {'Internet' if WAN in sr else 'toutes les zones'} : {r.label()}",
                   c.describe(r),
                   "Tout le trafic est permis, y compris depuis Internet vers le réseau interne : le pare-feu ne protège plus rien.",
                   "Supprimer cette règle et la remplacer par des règles précises (zones, adresses et services nécessaires).",

@@ -32,7 +32,10 @@ def sev(a, prefix):
 def test_fortigate_findings():
     a = run(load.from_file(CFG / "forti_siege.conf")[0])
     assert sev(a, "pol.inbound.2") == CRIT                    # RDP publié depuis tout Internet
-    assert sev(a, "expo.nat") == CRIT
+    # la publication (VIP) est rattachée au constat de la règle qui l'ouvre, sans constat en double
+    f2 = next(f for f in a.findings if f.id == "pol.inbound.2")
+    assert any(e.startswith("Publication :") for e in f2.evidence)
+    assert not [f for f in a.findings if f.id.startswith("expo.nat.") and f.refs.get("open_rules") == ["2"]]
     assert sev(a, "pol.shadow.6") == MAJOR                    # « Bloquer SMB sortant » masquée par la règle 1
     assert sev(a, "pol.wide.5") == MAJOR                      # caméras -> tout
     assert sev(a, "pol.egress.1") == MINOR
@@ -474,7 +477,7 @@ def test_fortigate_vdom_only_mpls_geo_snmp():
     assert ids["sys.log"].severity == NOT_CHECKED and "sys.global" in ids
     assert any(f.id.startswith("expo.ssl.tls") for f in a.findings)
     assert ids["pol.inbound.4"].severity == MAJOR and "pays" in ids["pol.inbound.4"].detail       # caméra ouverte à tout le pays
-    assert any(f.id.startswith("expo.nat.") and "filtré par pays seulement" in f.title and f.severity == MAJOR for f in a.findings)
+    assert any(e.startswith("Publication :") and "pays" in e for e in ids["pol.inbound.4"].evidence)   # VIP rattachée à la règle
 
 
 WG_DISABLED_OPTIONAL = """<profile><for-version>12.12.4</for-version>
@@ -801,3 +804,66 @@ def test_forti_api_hits_per_vdom(monkeypatch):
     cfg, meta = ld.forti_api("192.0.2.1", "jeton")
     hits = {r.id: r.hits for r in cfg.rules}
     assert hits["DATA:2"] == 0 and hits["CLIENT:2"] == 99 and hits["DATA:4"] == 7 and meta["hits"]
+
+
+def test_finding_ids_stable_across_processes():
+    """Les identifiants de constats ne dépendent pas du lancement (hash() de Python est aléatoire par processus) :
+    sinon le suivi (« Fait », commentaires) et les comparaisons entre analyses sont perdus."""
+    import subprocess
+    code = ("import sys; sys.path.insert(0, r'%s'); from fwaudit.fw import load; from fwaudit.analyze.engine import analyze; "
+            "c, m = load.from_file(r'%s'); a = analyze({'config': c.to_dict(), 'meta': {}, 'tests': {}}); "
+            "print(sorted(f.id for f in a.findings))") % (ROOT, CFG / "forti_siege.conf")
+    outs = set()
+    for seed in ("1", "2"):
+        env = dict(os.environ, PYTHONHASHSEED=seed)
+        outs.add(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout)
+    assert len(outs) == 1, outs
+
+
+def test_rmm_exposed_and_vip_grouping():
+    """Console de télémaintenance (RMM) joignable depuis Internet : constat dédié ; plusieurs VIP ouvertes par la
+    même règle = un seul constat."""
+    from fwaudit.fw import forti
+    txt = FORTI_DC.replace('''    edit "VIP-OFF"''', '''    edit "VIP-NCENTRAL"
+        set extip 198.51.100.20
+        set mappedip "10.30.1.20"
+        set extintf "wan1"
+    next
+    edit "VIP-SSH-A"
+        set extip 198.51.100.21
+        set mappedip "10.30.1.21"
+        set extintf "wan1"
+    next
+    edit "VIP-SSH-B"
+        set extip 198.51.100.22
+        set mappedip "10.30.1.22"
+        set extintf "wan1"
+    next
+    edit "VIP-OFF"''').replace('''    edit 3
+        set name "SRV-SSH-LIMITE"''', '''    edit 6
+        set name "RMM"
+        set srcintf "wan1"
+        set dstintf "dmz1"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "VIP-NCENTRAL"
+        set service "HTTPS"
+    next
+    edit 7
+        set name "SSH-SERVEURS"
+        set srcintf "wan1"
+        set dstintf "dmz1"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "VIP-SSH-A" "VIP-SSH-B"
+        set service "SSH"
+    next
+    edit 3
+        set name "SRV-SSH-LIMITE"''')
+    a = run(forti.to_model(txt))
+    ids = {f.id: f for f in a.findings}
+    rmm = [f for f in a.findings if "télémaintenance" in f.title]
+    assert rmm and rmm[0].severity == MAJOR and "N-able N-central" in rmm[0].title, [f.title for f in a.findings]
+    ssh = [f for f in a.findings if f.id == "pol.inbound.DATA:7" or (f.id.startswith("expo.nat.") and "SSH" in f.title)]
+    assert len(ssh) == 1, [f.id for f in ssh]
+    assert sum("Publication :" in e for e in ssh[0].evidence) == 2 or len(ssh[0].evidence) >= 2

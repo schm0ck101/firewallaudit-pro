@@ -73,7 +73,7 @@ class Base:
         fid, refs = f.id, f.refs or {}
         table = [
             ("pol.anyany.", self.narrow), ("pol.wide.", self.narrow), ("pol.egress.", self.narrow_egress),
-            ("pol.inbound.", self.restrict_src), ("pol.seg.", self.seg_block), ("pol.shadow.", self.move_before),
+            ("pol.inbound.", self.restrict_src), ("expo.rmm.", self.restrict_src), ("pol.seg.", self.seg_block), ("pol.shadow.", self.move_before),
             ("pol.redundant", self.delete_pairs), ("pol.disabled", self.delete_rules), ("pol.unused", self.disable_rules), ("pol.dead", self.disable_rules),
             ("pol.objects", self.delete_objects), ("pol.nolog", self.log_rules), ("pol.noprofile", self.profile_rules),
             ("pol.default.", self.default_drop), ("expo.admin.", self.admin), ("expo.nat.", self.nat),
@@ -365,10 +365,12 @@ class Forti(Base):
         return "\n".join(x for x in out if x)
 
     def nat(self, f, refs):
-        rules = refs.get("rules") or []
+        rules = refs.get("open_rules") or refs.get("rules") or []
         if not rules:
             return ""
         label = str(refs.get("nat_name") or refs.get("nat"))
+        if refs.get("nats") and len(refs["nats"]) > 1:
+            label += f" (et {len(refs['nats']) - 1} autre(s) publication(s) ouvertes par les mêmes règles)"
         name = "SRC-" + _objname(label, 36)
         edits = "\n".join("    edit " + _rid(rid) + "\n" + _ind("\n".join(
             [f"set srcaddr {_q(name)}", "set utm-status enable", 'set ips-sensor "default"', "set logtraffic all"]), 8) + "\n    next"
