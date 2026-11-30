@@ -74,7 +74,7 @@ class Base:
         table = [
             ("pol.anyany.", self.narrow), ("pol.wide.", self.narrow), ("pol.egress.", self.narrow_egress),
             ("pol.inbound.", self.restrict_src), ("pol.seg.", self.seg_block), ("pol.shadow.", self.move_before),
-            ("pol.redundant", self.delete_pairs), ("pol.disabled", self.delete_rules), ("pol.unused", self.disable_rules),
+            ("pol.redundant", self.delete_pairs), ("pol.disabled", self.delete_rules), ("pol.unused", self.disable_rules), ("pol.dead", self.disable_rules),
             ("pol.objects", self.delete_objects), ("pol.nolog", self.log_rules), ("pol.noprofile", self.profile_rules),
             ("pol.default.", self.default_drop), ("expo.admin.", self.admin), ("expo.nat.", self.nat),
             ("expo.sslvpn", self.sslvpn), ("expo.ssl.tls.", self.ssl_tls), ("expo.upnp", self.upnp), ("expo.dns", self.dns),

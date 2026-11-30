@@ -58,6 +58,7 @@ class Rule:
     layer: str = "filter"                    # filter / input (vers le pare-feu) / forward / local-in / windows-in / windows-out
     chain: str = ""
     nat: bool = False                        # règle qui porte aussi une translation (Sophos, UniFi…)
+    vips: list[str] = field(default_factory=list)   # objets de publication (VIP FortiGate) cités en destination
     raw: str = ""                            # extrait de la configuration d'origine (preuve)
 
     # ----------------------------------------------------------- ensembles

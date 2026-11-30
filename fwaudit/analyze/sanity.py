@@ -134,6 +134,18 @@ def check(c: Ctx, findings: list[Finding]) -> list[dict]:
             "(WAN en DHCP/PPPoE, box en amont, autre sortie…). Vérifier qu'il s'agit bien d'adresses du client avant le "
             "test externe.", extra)
 
+    # 4 bis. même constat grave répété en masse : souvent une erreur de lecture systématique plutôt que N vrais problèmes
+    from collections import Counter
+    from .model import MAJOR
+    grave = [f for f in findings if f.severity >= MAJOR]
+    rep = Counter(f.title for f in grave)
+    many = [(t, n) for t, n in rep.items() if n >= 8]
+    if many:
+        add("chk.repeated", "Même constat grave répété de nombreuses fois",
+            "Un constat identique revient en masse : vérifier sur deux ou trois cas dans la configuration qu'il ne s'agit "
+            "pas d'une mauvaise interprétation systématique (type d'objet, mode de publication…).",
+            [f"{n} × « {t} »" for t, n in sorted(many, key=lambda x: -x[1])])
+
     # 5. publication (NAT) vers une adresse hors de tout réseau interne connu
     internal_nets = _internal_nets(c)
     if internal_nets.iv:

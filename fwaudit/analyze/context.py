@@ -40,7 +40,20 @@ class Ctx:
         self.meta: dict = snap.get("meta") or {}
         self.tests: dict = snap.get("tests") or {}
         self.findings: list[Finding] = []
-        self.active = [r for r in self.cfg.rules if r.enabled]
+        # règles activées mais sans effet possible : toutes leurs interfaces source (ou destination) sont désactivées
+        self.dead = [r for r in self.cfg.rules if r.enabled and (self._all_down(r.src_zones) or self._all_down(r.dst_zones))]
+        dead_ids = {id(r) for r in self.dead}
+        self.active = [r for r in self.cfg.rules if r.enabled and id(r) not in dead_ids]
+
+    def _all_down(self, zones) -> bool:
+        """Vrai si chaque zone citée ne contient que des interfaces désactivées (zone inconnue = on ne sait pas)."""
+        if not zones:
+            return False
+        for z in zones:
+            members = [i for i in self.cfg.interfaces if i.name == z or (i.zone and i.zone == z)]
+            if not members or any(i.enabled for i in members):
+                return False
+        return True
 
     def add(self, fid, domain, sev, title, detail="", impact="", fix="", evidence=None, predictive=False, refs=None):
         self.findings.append(Finding(fid, domain, sev, title, detail, impact, fix, [str(e) for e in (evidence or [])][:40], predictive,

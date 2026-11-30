@@ -615,3 +615,189 @@ def test_sanity_nat_zone_audit_network_and_reanalysis_diff(tmp_path):
     d = sanity.diff(before, a)
     assert d and d["id"] == "chk.reanalysis" and d["items"]
     assert sanity.diff(before, before) is None
+
+
+FORTI_DC = '''#config-version=FG60F-7.4.0-FW-build2000-250101:opmode=0:vdom=1
+config global
+config system interface
+    edit "wan1"
+        set vdom "DATA"
+        set ip 198.51.100.2 255.255.255.0
+        set role wan
+    next
+    edit "dmz1"
+        set vdom "DATA"
+        set ip 10.30.1.254 255.255.255.0
+        set role lan
+    next
+    edit "dmz-off"
+        set vdom "DATA"
+        set ip 10.30.6.254 255.255.255.0
+        set role lan
+        set status down
+    next
+    edit "link1"
+        set vdom "DATA"
+        set ip 10.255.255.2 255.255.255.252
+        set type vdom-link
+    next
+    edit "link0"
+        set vdom "CLIENT"
+        set ip 10.255.255.1 255.255.255.252
+        set type vdom-link
+    next
+    edit "lan-c"
+        set vdom "CLIENT"
+        set ip 192.168.199.254 255.255.255.0
+        set role lan
+    next
+end
+end
+config vdom
+edit DATA
+config firewall vip
+    edit "VIP-SRV"
+        set extip 198.51.100.10
+        set mappedip "10.30.1.1"
+        set extintf "wan1"
+    next
+    edit "VIP-OFF"
+        set extip 198.51.100.11
+        set mappedip "10.30.6.1"
+        set extintf "wan1"
+    next
+end
+config firewall policy
+    edit 2
+        set name "SRV-HTTPS"
+        set srcintf "wan1"
+        set dstintf "dmz1"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "VIP-SRV"
+        set service "HTTPS"
+    next
+    edit 3
+        set name "SRV-SSH-LIMITE"
+        set srcintf "wan1"
+        set dstintf "dmz1"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "VIP-SRV"
+        set service "SSH"
+        set status disable
+    next
+    edit 4
+        set name "OFF-TOUT"
+        set srcintf "wan1"
+        set dstintf "dmz-off"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "VIP-OFF"
+        set service "ALL"
+    next
+    edit 5
+        set name "CLIENT-INTERNET"
+        set srcintf "link1"
+        set dstintf "wan1"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+    next
+end
+config router static
+    edit 1
+        set gateway 198.51.100.1
+        set device "wan1"
+    next
+    edit 2
+        set dst 192.168.199.0 255.255.255.0
+        set gateway 10.255.255.1
+        set device "link1"
+    next
+end
+end
+config vdom
+edit CLIENT
+config firewall policy
+    edit 2
+        set name "VERS-DATA"
+        set srcintf "lan-c"
+        set dstintf "link0"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+    next
+end
+config router static
+    edit 1
+        set gateway 10.255.255.2
+        set device "link0"
+    next
+end
+end
+'''
+
+
+def test_fortigate_datacenter_vip_vdomlink_dead_rules():
+    """VIP 1:1 : ports ouverts = services des règles qui la citent (pas « tous les ports ») ; liaison inter-VDOM :
+    WAN du côté de la route par défaut, interne de l'autre ; règle vers une interface désactivée = sans effet ;
+    extrait brut tiré de la bonne section et du bon VDOM."""
+    from fwaudit.fw import forti
+    cfg = forti.to_model(FORTI_DC)
+    roles = {i.name: i.role for i in cfg.interfaces}
+    assert roles["link1"] == "lan" and roles["link0"] == "wan", roles
+    r2 = next(r for r in cfg.rules if r.id == "DATA:2")
+    assert r2.vips == ["VIP-SRV"] and 'set name "SRV-HTTPS"' in r2.raw
+    assert 'set name "VERS-DATA"' in next(r for r in cfg.rules if r.id == "CLIENT:2").raw
+    a = run(cfg)
+    titles = " | ".join(f.title for f in a.findings)
+    assert "tous les ports" not in titles, titles
+    assert any(f.id == "pol.dead" and "DATA:4" in f.refs.get("rules", []) for f in a.findings)
+    assert not any(f.id.startswith(("pol.inbound.DATA:4", "pol.anyany.DATA:4")) for f in a.findings)
+    assert not any(f.id.startswith("pol.inbound.DATA:5") for f in a.findings)          # trafic du VDOM client, pas Internet
+
+
+def test_rules_stale_after_90_days():
+    from fwaudit.fw import forti
+    cfg = forti.to_model(FORTI_DC)
+    r = next(x for x in cfg.rules if x.id == "DATA:2")
+    r.hits, r.last_hit = 12, "01/01/2020"
+    for x in cfg.rules:
+        if x is not r:
+            x.hits = 5
+    a = run(cfg)
+    assert any(f.id == "pol.stale" and "DATA:2" in f.refs["rules"] for f in a.findings)
+
+
+def test_forti_api_hits_per_vdom(monkeypatch):
+    """Mode API multi-VDOM : compteurs lus pour CHAQUE VDOM et rattachés à la règle du bon VDOM."""
+    import io
+    import json as _json
+    import urllib.request
+    from fwaudit.fw import load as ld
+
+    answers = {"DATA": [{"policyid": 2, "hit_count": 0, "last_used": 0}, {"policyid": 4, "hit_count": 7, "last_used": 0}],
+               "CLIENT": [{"policyid": 2, "hit_count": 99, "last_used": 1700000000}]}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake(req, timeout=None, context=None):
+        url = req.full_url
+        if "config/backup" in url:
+            return Resp(FORTI_DC.encode())
+        if "firewall/policy" in url:
+            vd = url.split("vdom=")[1]
+            return Resp(_json.dumps({"results": answers.get(vd, [])}).encode())
+        return Resp(b"{}")
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    cfg, meta = ld.forti_api("192.0.2.1", "jeton")
+    hits = {r.id: r.hits for r in cfg.rules}
+    assert hits["DATA:2"] == 0 and hits["CLIENT:2"] == 99 and hits["DATA:4"] == 7 and meta["hits"]

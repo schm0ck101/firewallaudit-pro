@@ -219,6 +219,7 @@ def to_model(text: str, source: str = "") -> FwConfig:
     static_private: dict[str, int] = {}
     static_default: set[str] = set()
     routed: list[str] = []
+    static_public: set[str] = set()                 # interfaces portant une route vers une adresse publique
     for _vn, vt in vdoms:
         V0 = _Vdom(vt, glob)
         phase1 |= set(V0.sec("config vpn ipsec phase1-interface")) | set(V0.sec("config vpn ipsec phase1"))
@@ -231,6 +232,8 @@ def to_model(text: str, source: str = "") -> FwConfig:
             elif _private(dst):
                 static_private[_v(rt, "device")] = static_private.get(_v(rt, "device"), 0) + 1
                 routed.append(dst)
+            else:
+                static_public.add(_v(rt, "device"))
     cfg.routed_nets = sorted(set(routed))
     for name, d in ifaces.items():
         role = _v(d, "role") or ""
@@ -249,6 +252,9 @@ def to_model(text: str, source: str = "") -> FwConfig:
             role = WAN if role in ("", "other") else role
         if _v(d, "type") == "tunnel" and (name in phase1 or name.startswith("ssl.")):
             role = VPN
+        if (_v(d, "type") == "vdom-link" or re.match(r"npu\d+_vlink\d+$", name)) and not _v(d, "role"):
+            # liaison inter-VDOM : sortie Internet du VDOM qui y a sa route par défaut, interne de l'autre côté
+            role = WAN if name in static_default or name in static_public else LAN
         label = (name + " " + _v(d, "alias")).lower()
         if role == WAN and (re.search(r"mpls|vpn ?ip|ipvpn|interco|lan ?to ?lan|lan2lan|priv", label) or (static_private.get(name, 0) >= 2 and name not in static_default
                                  and sum(1 for x in ifaces.values() if isinstance(x, dict) and _v(x, "role") == "wan") > 1)):
@@ -298,6 +304,7 @@ def to_model(text: str, source: str = "") -> FwConfig:
                 for mname in members:
                     if mname in vips:
                         r.nat = True
+                        r.vips.append(mname)
                         da = da.union(AddrSet.parse([x for x in _l(vips[mname], "mappedip")]) or AddrSet(opaque=frozenset([mname])))
                     else:
                         da = da.union(_addr_of(mname, addrs, agrp))
@@ -332,7 +339,7 @@ def to_model(text: str, source: str = "") -> FwConfig:
             if _v(p, "profile-group"):
                 r.profiles.append(f"group:{_v(p, 'profile-group')}")
             r.comment = _v(p, "comments")
-            r.raw = _raw_block(text, "config firewall policy", pid)
+            r.raw = _raw_block(text, "config firewall policy", pid, vdom=vname if multi else "")
             cfg.rules.append(r)
         # local-in : accès au pare-feu lui-même
         for pid, p in V.sec("config firewall local-in-policy").items():
@@ -367,7 +374,7 @@ def to_model(text: str, source: str = "") -> FwConfig:
                     int_port=_v(v, "mappedport"), interface=_v(v, "extintf"),
                     src_restrict=_l(v, "src-filter"), enabled=_v(v, "status", "enable") != "disable")
             # une VIP n'est réellement exposée que si une règle autorise son trafic
-            n.raw = _raw_block(text, "config firewall vip", vid)
+            n.raw = _raw_block(text, "config firewall vip", vid, vdom=vname if multi else "")
             cfg.nat.append(n)
             used.add(vid)
         for name in list(addrs) + list(agrp):
@@ -466,18 +473,30 @@ def to_model(text: str, source: str = "") -> FwConfig:
     return cfg
 
 
-def _raw_block(text: str, section: str, edit: str, limit: int = 1200) -> str:
-    i = text.find(section)
-    if i < 0:
+def _raw_block(text: str, section: str, edit: str, limit: int = 1200, vdom: str = "") -> str:
+    """Texte brut d'un « edit » DANS la bonne section (et le bon VDOM) : jamais un « edit N » d'une autre section."""
+    scope = text
+    if vdom:                                        # bloc « config vdom / edit <vdom> » qui contient la section
+        starts = [m.end() for m in re.finditer(r"^config vdom\s*\nedit " + re.escape(vdom) + r"\s*$", text, re.M)] or \
+            [m.end() for m in re.finditer(r"^edit " + re.escape(vdom) + r"\s*$", text, re.M)]
+        for s0 in starts:
+            nxt = re.search(r"^(config (vdom|global)|edit \S+)\s*$", text[s0:], re.M)
+            seg = text[s0:s0 + nxt.start()] if nxt else text[s0:]
+            if section in seg:
+                scope = seg
+                break
+    m0 = re.search(r"^(\s*)" + re.escape(section) + r"\s*$", scope, re.M)
+    if not m0:
         return ""
-    m = re.search(r"^\s*edit " + re.escape(f'"{edit}"' if not str(edit).isdigit() else str(edit)) + r"\s*$", text[i:], re.M)
-    if not m:
-        m = re.search(r"^\s*edit " + re.escape(str(edit)) + r"\s*$", text[i:], re.M)
+    end = re.search(r"^" + m0.group(1) + r"end\s*$", scope[m0.end():], re.M)
+    body = scope[m0.end():m0.end() + end.start()] if end else scope[m0.end():]
+    key = f'"{edit}"' if not str(edit).isdigit() else str(edit)
+    m = re.search(r"^\s*edit " + re.escape(key) + r"\s*$", body, re.M) or \
+        re.search(r"^\s*edit " + re.escape(str(edit)) + r"\s*$", body, re.M)
     if not m:
         return ""
-    j = i + m.start()
-    k = text.find("next", j)
-    return text[j:k + 4 if k > 0 else j + limit][:limit]
+    k = body.find("next", m.start())
+    return body[m.start():k + 4 if k > 0 else m.start() + limit][:limit]
 
 
 def detect(text: str) -> bool:

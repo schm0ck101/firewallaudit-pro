@@ -50,7 +50,8 @@ def expected_exposure(c: Ctx) -> list[dict]:
     for n in c.cfg.nat:
         if not n.enabled:
             continue
-        if "Fortinet" in c.cfg.vendor and not any(r.dst_set.contains_ip(n.int_ip) for r in allowed):
+        if "Fortinet" in c.cfg.vendor and not any((n.name in r.vips or n.id in r.vips) if any(x.vips for x in c.cfg.rules)
+                                                  else r.dst_set.contains_ip(n.int_ip) for r in allowed):
             continue
         for lo, hi in _ports(n.ext_ports) or [(0, 0)]:
             for p in range(lo, min(hi, lo + 50) + 1) if lo else [0]:
@@ -77,18 +78,24 @@ def published_services(c: Ctx):
     if c.is_windows:
         return
     allowed_targets = [r for r in c.active if r.action == ALLOW and c.from_wan(r)]
+    by_vip = any(r.vips for r in c.cfg.rules)        # FortiGate : seules les règles qui CITENT la VIP la traduisent
+
+    def targets(n):
+        if by_vip:
+            return [r for r in allowed_targets if n.name in r.vips or n.id in r.vips]
+        return [r for r in allowed_targets if n.int_ip and r.dst_set.contains_ip(n.int_ip)]
     crit, info = [], []
     for n in c.cfg.nat:
         if not n.enabled:
             continue
         # FortiGate : une VIP n'est exposée que si une règle l'autorise
-        if "Fortinet" in c.cfg.vendor and not any(r.dst_set.contains_ip(n.int_ip) for r in allowed_targets):
+        if "Fortinet" in c.cfg.vendor and not targets(n):
             continue
         ports = _ports(n.int_port or n.ext_ports) or _ports(n.ext_ports)
         geo = []
         if not n.src_restrict and n.int_ip:
             # sources réellement autorisées : celles des règles qui laissent passer vers l'adresse publiée
-            allow = [r for r in allowed_targets if r.dst_set.contains_ip(n.int_ip)]
+            allow = targets(n)
             geo = sorted({g for r in allow for g in r.src_set.geo})
             if allow and not any(r.src_set.is_any or r.src_set.is_internet or r.src_set.negate or r.src_set.geo for r in allow):
                 srcs = []
@@ -97,12 +104,27 @@ def published_services(c: Ctx):
                     if d not in srcs:
                         srcs.append(d)
                 n.src_restrict = srcs[:3]
+        all_ports_rules = ""
+        if not ports and "Fortinet" in c.cfg.vendor and n.int_ip:
+            # VIP 1:1 (tous les ports traduits) : ce qui est réellement ouvert = services des règles qui l'autorisent,
+            # depuis des sources non restreintes (tout Internet, pays) ; les règles à sources limitées ne l'ouvrent pas à tous
+            allow = targets(n)
+            open_rules = [r for r in allow if r.src_set.is_any or r.src_set.is_internet or r.src_set.negate or r.src_set.geo]
+            if open_rules and not any(r.svc_set.is_any for r in open_rules):
+                for r in open_rules:
+                    ports += r.svc_set.ports(6) + r.svc_set.ports(17)
+                all_ports_rules = " ; ouverts à tous par les règles : " + ", ".join(
+                    f"{r.label()} ({r.svc_set.describe(4)})" for r in open_rules[:4])
+            elif not open_rules and allow:
+                all_ports_rules = " ; règles : " + ", ".join(f"{r.label()} ({r.svc_set.describe(3)})" for r in allow[:3])
+                ports = [(-1, -1)]                 # ports gérés par des règles à sources limitées : pas « tous les ports »
         sens = sorted({(p, SENSITIVE[p]) for lo, hi in ports for p in SENSITIVE if lo <= p <= hi and SENSITIVE[p][1] >= 3})
         line = (f"« {n.name or n.id} » : port public {n.ext_ports or 'tous'} ({n.proto}) → {n.int_ip}:{n.int_port or n.ext_ports}"
+                + all_ports_rules
                 + (f", limité à {', '.join(n.src_restrict)}" if n.src_restrict else
                    f", depuis tout le pays {', '.join(geo)}" if geo else ", depuis tout Internet"))
         nref = {"nat": n.id, "nat_name": n.name, "int_ip": n.int_ip, "ports": n.ext_ports, "geo": geo,
-                "rules": [r.id for r in allowed_targets if n.int_ip and r.dst_set.contains_ip(n.int_ip)]}
+                "rules": [r.id for r in targets(n)]}
         if sens and not n.src_restrict:
             crit.append((line, sens if not geo else [(p, (lab, min(sv, 3))) for p, (lab, sv) in sens], nref))
         else:

@@ -3,6 +3,13 @@
 Notes publiques : uniquement les fonctions de l'application, jamais d'information
 sur les audits, les équipements ou les configurations analysés.
 
+## 1.0.21
+- Règles sans effet possible : règles activées dont toutes les interfaces source ou destination sont désactivées (signalées, et exclues de l'analyse d'exposition).
+- Règles non utilisées depuis plus de 90 jours (lecture en direct par API).
+- FortiGate multi-VDOM : compteurs d'utilisation lus pour chaque VDOM.
+- FortiGate : exposition des VIP sans redirection de port calculée d'après les services des règles qui les citent ; liaisons inter-VDOM classées selon le routage ; extrait de configuration des règles fiabilisé.
+- Contrôle de cohérence : même constat grave répété en masse.
+
 ## 1.0.20
 - Contrôle de cohérence enrichi : publication vers une adresse hors des réseaux du pare-feu, zones ou interfaces inconnues, lecture partielle de la configuration, tests réels lancés hors des réseaux du pare-feu.
 - « Ré-analyser » liste les constats apparus, disparus ou changés de gravité depuis l'analyse précédente du même audit.

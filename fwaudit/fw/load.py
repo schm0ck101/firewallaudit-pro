@@ -7,6 +7,7 @@ import json
 import re
 import ssl
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -85,13 +86,18 @@ def forti_api(host: str, token: str, vdom: str = "root", timeout: float = 20) ->
     text = get("/api/v2/monitor/system/config/backup?scope=global", raw=True).decode("utf-8", "replace")
     cfg = forti.to_model(text, f"API {host}")
     hits = {}
-    try:
-        for e in get(f"/api/v2/monitor/firewall/policy?vdom={vdom}").get("results", []):
-            hits[str(e.get("policyid"))] = (e.get("hit_count"), e.get("last_used"))
-    except Exception:
-        pass
+    # compteurs PAR VDOM : en multi-VDOM, les numéros de règle se répètent d'un VDOM à l'autre
+    multi = any(":" in r.id for r in cfg.rules)
+    vdoms = sorted({r.id.split(":", 1)[0] for r in cfg.rules if ":" in r.id}) if multi else [vdom]
+    for vd in vdoms:
+        try:
+            for e in get(f"/api/v2/monitor/firewall/policy?vdom={urllib.parse.quote(vd)}").get("results", []):
+                key = f"{vd}:{e.get('policyid')}" if multi else str(e.get("policyid"))
+                hits[key] = (e.get("hit_count"), e.get("last_used"))
+        except Exception:
+            continue
     for r in cfg.rules:
-        k = r.id.split(":")[-1]
+        k = r.id
         if k in hits:
             r.hits = hits[k][0]
             r.last_hit = time.strftime("%d/%m/%Y", time.localtime(hits[k][1])) if hits[k][1] else ""

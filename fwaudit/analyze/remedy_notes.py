@@ -72,7 +72,7 @@ def notes_for(f: Finding, gen) -> list[tuple[str, str]]:
         add(IMPACT, "Aucun effet sur le trafic en principe (éléments couverts, désactivés ou non référencés).")
         add(BEFORE, "Vérifier que la configuration en production est identique à celle auditée (modifications faites depuis).")
         add(ROLLBACK, "restaurer la sauvegarde de configuration.")
-    elif fid == "pol.unused":
+    elif fid in ("pol.unused", "pol.dead"):
         add(IMPACT, "Les flux rares (clôtures, sauvegardes mensuelles, maintenance annuelle) peuvent avoir été absents de la "
                     "période observée.")
         add(BEFORE, "S'assurer que les compteurs couvrent au moins un mois complet ; désactiver d'abord, supprimer plus tard.")

@@ -178,6 +178,15 @@ def segmentation(c: Ctx):
                         "to_cidr": [a2.describe(2) for n2, a2 in targets if n2 in open_to]})
 
 
+def _days_since(d: str) -> int | None:
+    """Jours écoulés depuis une date « JJ/MM/AAAA » (dernière utilisation d'une règle)."""
+    import datetime
+    try:
+        return (datetime.date.today() - datetime.datetime.strptime(str(d), "%d/%m/%Y").date()).days
+    except ValueError:
+        return None
+
+
 def _inspections(r) -> set[str]:
     return {str(p).split(":", 1)[0] for p in (r.profiles or [])}
 
@@ -246,8 +255,24 @@ def unused_and_disabled(c: Ctx):
               "", "Des règles désactivées s'accumulent et peuvent être réactivées par erreur.",
               "Supprimer celles qui n'ont plus d'usage (après sauvegarde).", [c.describe(r) for r in dis[:25]],
               refs={"rules": [r.id for r in dis]})
+    if c.dead:
+        c.add("pol.dead", POL, MINOR, f"{len(c.dead)} règle(s) active(s) sans effet possible (interface désactivée)",
+              "Ces règles sont activées mais toutes leurs interfaces source ou destination sont désactivées : elles ne "
+              "s'appliquent à aucun trafic aujourd'hui, et redeviendraient actives d'un coup si l'interface est rallumée.",
+              "Une ouverture « dormante » peut être réactivée par erreur, sans revue de sécurité.",
+              "Désactiver ou supprimer ces règles, ou les revoir avant de réactiver l'interface.",
+              [c.describe(r) + " — interfaces désactivées : "
+               + ", ".join(r.src_zones if c._all_down(r.src_zones) else r.dst_zones) for r in c.dead[:25]],
+              refs={"rules": [r.id for r in c.dead]})
     known = [r for r in c.active if r.hits is not None and r.action == ALLOW]
     zero = [r for r in known if r.hits == 0]
+    stale = [r for r in known if r.hits and _days_since(r.last_hit) is not None and _days_since(r.last_hit) > 90]
+    if stale:
+        c.add("pol.stale", POL, INFO, f"{len(stale)} règle(s) d'autorisation non utilisée(s) depuis plus de 90 jours",
+              "Dernière utilisation relevée par le pare-feu il y a plus de 3 mois.",
+              "Flux peut-être abandonné : l'ouverture reste pourtant en place.",
+              "Vérifier avec le client (flux annuels, plan de reprise…) puis désactiver si plus nécessaire.",
+              [c.describe(r) + f" — dernière utilisation : {r.last_hit}" for r in stale[:25]], refs={"rules": [r.id for r in stale]})
     if known and zero:
         c.add("pol.unused", POL, MINOR, f"{len(zero)} règle(s) d'autorisation jamais utilisée(s)",
               "Compteurs d'utilisation à zéro depuis leur création ou la dernière remise à zéro / le dernier redémarrage.",
