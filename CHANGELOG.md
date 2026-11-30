@@ -3,6 +3,11 @@
 Notes publiques : uniquement les fonctions de l'application, jamais d'information
 sur les audits, les équipements ou les configurations analysés.
 
+## 1.0.19
+- WatchGuard : une zone sans interface active (ex. Any-Optional) n'est plus comptée comme « toute adresse » (sources des règles plus justes, moins de faux constats d'exposition et de redondance).
+- L'IP publique du poste d'audit n'est retenue comme IP du client que s'il est branché sur un de ses réseaux.
+- Fiche du pare-feu : interfaces désactivées signalées.
+
 ## 1.0.18
 - Correction : l'application ne démarrait plus en 1.0.17 (module manquant dans l'exécutable).
 

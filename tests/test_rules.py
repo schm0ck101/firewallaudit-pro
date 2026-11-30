@@ -475,3 +475,45 @@ def test_fortigate_vdom_only_mpls_geo_snmp():
     assert any(f.id.startswith("expo.ssl.tls") for f in a.findings)
     assert ids["pol.inbound.4"].severity == MAJOR and "pays" in ids["pol.inbound.4"].detail       # caméra ouverte à tout le pays
     assert any(f.id.startswith("expo.nat.") and "filtré par pays seulement" in f.title and f.severity == MAJOR for f in a.findings)
+
+
+WG_DISABLED_OPTIONAL = """<profile><for-version>12.12.4</for-version>
+<address-group-list>
+ <address-group><name>WatchGuard.1.from.1.pcy</name><addr-group-member><member><type>1</type>
+  <host-ip-addr>203.0.113.7</host-ip-addr></member></addr-group-member></address-group>
+</address-group-list>
+<service-list><service><name>WG-Firebox-Mgmt</name><service-item><member><type>1</type><protocol>6</protocol>
+ <server-port>4117</server-port></member></service-item></service></service-list>
+<policy-list>
+ <policy><name>WatchGuard-00</name><property>0</property><service>WG-Firebox-Mgmt</service><firewall>1</firewall>
+  <from-alias-list><alias>WatchGuard.1.from</alias></from-alias-list>
+  <to-alias-list><alias>Firebox</alias></to-alias-list><log>0</log><enable>1</enable></policy>
+</policy-list>
+<alias-list>
+ <alias><name>WatchGuard.1.from</name><property>16</property><alias-member-list>
+  <alias-member><type>2</type><alias-name>Any-Trusted</alias-name></alias-member>
+  <alias-member><type>2</type><alias-name>Any-Optional</alias-name></alias-member>
+  <alias-member><type>1</type><user>Any</user><address>WatchGuard.1.from.1.pcy</address><interface>Any</interface></alias-member>
+ </alias-member-list></alias>
+</alias-list>
+<interface-list>
+ <interface><name>WAN</name><if-item-list><item><physical-if><if-num>0</if-num><enabled>1</enabled><if-property>2</if-property>
+  <ip>198.51.100.2</ip><netmask>255.255.255.248</netmask></physical-if></item></if-item-list></interface>
+ <interface><name>LAN</name><if-item-list><item><physical-if><if-num>1</if-num><enabled>1</enabled><if-property>1</if-property>
+  <ip>192.168.0.1</ip><netmask>255.255.255.0</netmask></physical-if></item></if-item-list></interface>
+ <interface><name>Optional-1</name><if-item-list><item><physical-if><if-num>2</if-num><enabled>0</enabled><if-property>3</if-property>
+  <ip>0.0.0.0</ip></physical-if></item></if-item-list></interface>
+</interface-list>
+</profile>"""
+
+
+def test_watchguard_any_optional_without_interface(tmp_path):
+    """Any-Optional sans interface Optional active ne désigne personne : la règle n'est pas « depuis tout »."""
+    p = tmp_path / "wg.xml"
+    p.write_text(WG_DISABLED_OPTIONAL, encoding="utf-8")
+    cfg = load.from_file(p)[0]
+    r = next(x for x in cfg.rules if x.name == "WatchGuard-00")
+    assert not r.src_set.is_any
+    a = run(cfg)
+    adm = [f for f in a.findings if f.id.startswith("expo.admin")]
+    assert adm and max(f.severity for f in adm) == MINOR and "203.0.113.7" in adm[0].title

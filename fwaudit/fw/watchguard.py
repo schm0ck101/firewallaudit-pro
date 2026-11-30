@@ -47,6 +47,8 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
     import ipaddress
     il = root.find("interface-list")
     kind_nets: dict[str, AddrSet] = {}           # réseaux par type d'interface (Any-Trusted / Any-Optional)
+    kind_seen: set[str] = set()                  # types ayant au moins une interface active
+    kind_unknown: set[str] = set()               # … dont une sans adresse lisible
     for itf in (il.findall("interface") if il is not None else root.iter("interface")):
         name = _t(itf, "name")
         if not name or _t(itf, "property") == "4":
@@ -69,7 +71,11 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
         named = guess_role(name)
         role = {"external": WAN, "2": WAN, "trusted": LAN, "1": LAN, "optional": "dmz", "3": "dmz"}.get(typ)
         kind = {"trusted": "Any-Trusted", "1": "Any-Trusted", "optional": "Any-Optional", "3": "Any-Optional"}.get(typ)
-        if kind and itype not in ("4", "5"):
+        en = _t(itf, ".//enabled", "1") != "0"
+        if kind and itype not in ("4", "5") and en:
+            kind_seen.add(kind)
+            if not ips:
+                kind_unknown.add(kind)         # interface active sans adresse lisible (DHCP…) : réseaux inconnus
             for c in ips:
                 r0 = parse_addr(str(ipaddress.IPv4Interface(c).network))
                 if r0:
@@ -86,7 +92,6 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
             role = WAN if pub else named
         elif role in (LAN, "dmz") and named in ("guest", "iot", "mgmt", "vpn"):
             role = named                       # « vlan-invite » de type Trusted reste un réseau invités
-        en = _t(itf, ".//enabled", "1") != "0"
         cfg.interfaces.append(Interface(name=name, role=role, ips=ips, enabled=en))
     for i in cfg.interfaces:
         cfg.zones[i.name] = i.role
@@ -129,8 +134,10 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
     def resolve(alias: str, depth=0) -> tuple[AddrSet, list[str]]:
         if alias == "Firebox":
             return AddrSet(opaque=frozenset(["Firebox"])), ["Firebox"]
-        if alias in kind_nets:                 # zone interne : ses réseaux réels (plus précis que « tout »)
+        if alias in kind_nets and alias not in kind_unknown:   # zone interne : ses réseaux réels (plus précis que « tout »)
             return kind_nets[alias], [alias]
+        if alias in ("Any-Trusted", "Any-Optional") and il is not None and alias not in kind_seen:
+            return AddrSet(), [alias]          # aucune interface active de ce type : ne désigne personne (≠ « tout »)
         if alias in ("Any", "Any-External", "Any-Trusted", "Any-Optional") or alias.lower() == "any":
             return AddrSet.any(), [alias] if alias != "Any" else []
         if depth > 8:

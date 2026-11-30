@@ -120,7 +120,7 @@ def analyze(snapshot: dict, prev_snapshot: dict | None = None) -> Analysis:
     cfg = c.cfg
     site = {"name": cfg.hostname or cfg.source or cfg.vendor, "vendor": cfg.vendor, "model": cfg.model, "version": cfg.version,
             "serial": cfg.serial, "source": cfg.source, "rules": len(cfg.rules), "active_rules": len(c.active), "nat": len(cfg.nat),
-            "vpn": len(cfg.vpn), "admins": len(cfg.admins), "interfaces": [(i.name, i.role, ", ".join(i.ips)) for i in cfg.interfaces],
+            "vpn": len(cfg.vpn), "admins": len(cfg.admins), "interfaces": [(i.name, i.role, ", ".join(i.ips), i.enabled) for i in cfg.interfaces],
             "tests": sorted(k for k in c.tests if c.tests.get(k) and k in ("egress", "segmentation", "external")),
             "key": f"{cfg.vendor}|{cfg.hostname or cfg.serial or cfg.source}",
             "public_ips": c.tests.get("public_ips") or [], "meta": {k: v for k, v in c.meta.items() if k != "raw"}}

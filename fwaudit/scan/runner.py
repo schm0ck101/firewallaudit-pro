@@ -142,7 +142,10 @@ def run(opts: Options, progress=None, cancel: threading.Event | None = None) -> 
         if not here and nets:
             here = {"network": nets[0]["network"], "interface": "", "role": "", "ip": nets[0].get("local_ip", "")}
         snap["tests"]["audit_network"] = here
-        snap["tests"]["public_ips"] = sorted(set(_public_candidates(cfg, measured) + opts.public_ips))
+        # IP de sortie mesurée = IP du client seulement si le PC est sur un de ses réseaux (sinon : celle du
+        # lieu d'où l'audit est lancé, à ne pas présenter ni scanner comme IP du client)
+        on_site = bool(here.get("interface"))
+        snap["tests"]["public_ips"] = sorted(set(_public_candidates(cfg, measured if on_site else "") + opts.public_ips))
         snap["tests"]["public_measured"] = measured
         return (f"réseau {here.get('network', '?')}" + (f" (interface « {here['interface']} »)" if here.get("interface") else "")
                 + f" · IP publique {measured or 'inconnue'}")
