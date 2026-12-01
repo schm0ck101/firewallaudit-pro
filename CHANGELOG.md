@@ -3,6 +3,9 @@
 Notes publiques : uniquement les fonctions de l'application, jamais d'information
 sur les audits, les équipements ou les configurations analysés.
 
+## 1.0.22
+- Stormshield : les règles limitées à certains pays (« geo ») sont lues comme telles et non plus comme « tout vers tout » ; elles ne masquent plus les règles suivantes (faux constats « jamais appliquée » et « redondante » supprimés).
+
 ## 1.0.21
 - Règles sans effet possible : règles activées dont toutes les interfaces source ou destination sont désactivées (signalées, et exclues de l'analyse d'exposition).
 - Règles non utilisées depuis plus de 90 jours (lecture en direct par API).

@@ -16,6 +16,8 @@ pass inspection firewall from Network_LAN-TOIP to internet rulename "e1_54"	# PO
 pass from POSTE-LIBRE to any rulename "f1_2"	# Créé le 2025-11-25 15:19:41 par admin (192.0.2.225)
 block log level major from any to any iprep anonymizer|botnet|malware
 block from any iprep anonymizer|botnet|malware to any
+block from any geo eu:xx|eu:yy to any rulename "h1_20"
+block log level major from any to any geo eu:xx|eu:yy rulename "h2_21"
 pass inspection firewall from LAN_DISTANT via ipsec to Network_LAN-SITE rulename "g1_19"
 off pass from any to any
 block all

@@ -259,6 +259,8 @@ def test_stormshield_real_na(tmp_path):
     nat = {n.int_ip: n for n in cfg.nat}
     assert nat["192.168.254.15"].ext_ports == "3390" and nat["192.168.254.15"].src_restrict == ["198.51.100.224/28"]
     assert nat["192.168.254.10"].ext_ports == "8444" and nat["192.168.254.10"].src_restrict == []
+    geo = next(r for r in cfg.rules if r.raw.startswith("block from any geo"))      # blocage par pays : ne vise pas « tout »
+    assert geo.apps and "eu:xx" in geo.apps[0]
     v = cfg.vpn[0]
     assert v.name == "SITE-DISTANT" and v.ike == 2 and v.dh == [14] and v.enc == ["AES-GCM-256"]
     assert cfg.services["log_remote"] is False and cfg.services["ntp"] is True

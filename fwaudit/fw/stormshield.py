@@ -335,7 +335,7 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
         action = ALLOW if tok[0] in ("pass", "decrypt") else DENY
         left, right = (tok[1:tok.index("->")], tok[tok.index("->") + 1:]) if "->" in tok else (tok[1:], [])
         f: dict = {"from": "any", "to": "any", "port": "", "src_on": "", "dst_on": "", "via": "", "ipproto": "",
-                   "iprep_src": "", "iprep_dst": "", "rulename": "", "profiles": [], "log": False, "users": []}
+                   "iprep_src": "", "iprep_dst": "", "geo_src": "", "geo_dst": "", "rulename": "", "profiles": [], "log": False, "users": []}
         side = ""
         i = 0
         while i < len(left):
@@ -350,6 +350,8 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
                 f["src_on" if side == "src" else "dst_on"] = v
             elif t == "iprep":
                 f["iprep_src" if side == "src" else "iprep_dst"] = v
+            elif t == "geo":
+                f["geo_src" if side == "src" else "geo_dst"] = v
             elif t == "inspection":
                 f["profiles"].append(f"inspection:{v}")
             elif t in ("port", "via", "ipproto", "rulename"):
@@ -391,6 +393,10 @@ def to_model(raw: bytes, source: str = "") -> FwConfig:
             r.apps.append(f"réputation IP source : {f['iprep_src']}")
         if f["iprep_dst"]:
             r.apps.append(f"réputation IP destination : {f['iprep_dst']}")
+        if f["geo_src"]:                                 # pays : la règle ne vise PAS « tout » (ne pas masquer les suivantes)
+            r.apps.append(f"géolocalisation source : {f['geo_src']}")
+        if f["geo_dst"]:
+            r.apps.append(f"géolocalisation destination : {f['geo_dst']}")
         r.users = f["users"]
         if tok[0] == "decrypt":
             r.apps.append("déchiffrement SSL (puis règles « via sslproxy »)")
