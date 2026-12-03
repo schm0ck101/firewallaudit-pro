@@ -222,7 +222,7 @@ def _keep_together(doc, page_h: float, min_gap: float) -> None:
 
 
 def _group_head(grp) -> str:
-    """Titre commun d'un groupe de constats (« Sortie sans restriction depuis 10.33.43.0/24 : #1 » … -> « Sortie sans
+    """Titre commun d'un groupe de constats (« Sortie sans restriction depuis 10.90.43.0/24 : #1 » … -> « Sortie sans
     restriction »)."""
     import os
     common = os.path.commonprefix([g.title for g in grp])

@@ -308,14 +308,14 @@ config system interface
         set role wan
     next
     edit "LAN_SITE"
-        set ip 10.33.43.254 255.255.255.0
+        set ip 10.90.43.254 255.255.255.0
         set allowaccess ping https ssh http
         set role lan
         set interface "internal1"
         set vlanid 43
     next
     edit "WIFI-INVITE"
-        set ip 10.33.45.254 255.255.255.0
+        set ip 10.90.45.254 255.255.255.0
         set role lan
         set interface "internal1"
         set vlanid 45
@@ -344,7 +344,7 @@ config system sdwan
 end
 config firewall address
     edit "LAN_43"
-        set subnet 10.33.43.0 255.255.255.0
+        set subnet 10.90.43.0 255.255.255.0
     next
     edit "PRESTA"
         set subnet 198.51.100.224 255.255.255.240
@@ -356,7 +356,7 @@ end
 config firewall vip
     edit "VIP_RDP_DC"
         set extip 203.0.113.154
-        set mappedip "10.33.43.199"
+        set mappedip "10.90.43.199"
         set extintf "wan1"
         set portforward enable
         set extport 3389
