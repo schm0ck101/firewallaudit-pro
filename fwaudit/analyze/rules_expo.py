@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from ..fw.model import ALLOW, DENY, WAN
+from ..fw.model import ALLOW, DENY, IOT, WAN
 from ..fw.sets import AddrSet
 from .context import SENSITIVE, Ctx
 from .model import CRIT, EXPO, INFO, MAJOR, MINOR
@@ -125,6 +125,10 @@ def published_services(c: Ctx):
                 all_ports_rules = " ; règles : " + ", ".join(f"{r.label()} ({r.svc_set.describe(3)})" for r in allow[:3])
                 ports = [(-1, -1)]                 # ports gérés par des règles à sources limitées : pas « tous les ports »
         sens = sorted({(p, SENSITIVE[p]) for lo, hi in ports for p in SENSITIVE if lo <= p <= hi and SENSITIVE[p][1] >= 3})
+        if not sens and ports and not n.src_restrict and any(IOT in c.roles(r.dst_zones) for r in targets(n)):
+            # objet connecté / caméra publié sans restriction d'adresses : micrologiciels rarement à jour
+            p0 = next((lo for lo, _hi in ports if lo > 0), 0)
+            sens = [(p0, ("Objet connecté (réseau caméras / IoT)", 3))]
         dest = (f"port public {n.ext_ports} ({n.proto}) → {n.int_ip}:{n.int_port or n.ext_ports}" if n.ext_ports else
                 f"NAT 1:1{' ' + n.ext_ip if n.ext_ip else ''} → {n.int_ip} (tous les ports traduits)")
         line = (f"« {n.name or n.id} » : {dest}"

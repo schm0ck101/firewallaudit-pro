@@ -32,6 +32,27 @@ def _zone_nets(c: Ctx, zones) -> AddrSet:
     return s
 
 
+def _wrong_dst_intf(c: Ctx) -> list:
+    """Règles dont toute la destination tombe dans le réseau directement connecté d'une AUTRE interface
+    que celles de la règle (le routage l'envoie ailleurs : règle sans effet). Uniquement si les réseaux
+    des interfaces de la règle sont connus, et jamais pour Windows (pas d'interfaces de sortie)."""
+    if c.is_windows:
+        return []
+    out = []
+    for r in c.active:
+        if r.action != ALLOW or not r.dst_zones or r.layer == "input" or r.dst_set.is_any or r.dst_set.negate \
+                or r.dst_set.opaque or not r.dst_set.iv or WAN in c.roles(r.dst_zones):
+            continue
+        own = _zone_nets(c, r.dst_zones)
+        if not own.iv or own.intersects(r.dst_set):
+            continue
+        other = next((i.name for i in c.cfg.interfaces if i.enabled and i.name not in r.dst_zones
+                      and not (i.zone and i.zone in r.dst_zones) and _zone_nets(c, [i.name]).covers(r.dst_set)), None)
+        if other:
+            out.append((r, other))
+    return out
+
+
 def _whole(c: Ctx, a: AddrSet, zones) -> bool:
     """« tout » au sens de la règle : toute adresse, ou tout le(s) réseau(x) des zones citées
     (ex. WatchGuard : alias d'interface « LAN-1 » résolu en son réseau)."""
@@ -264,6 +285,17 @@ def unused_and_disabled(c: Ctx):
               [c.describe(r) + " — interfaces désactivées : "
                + ", ".join(r.src_zones if c._all_down(r.src_zones) else r.dst_zones) for r in c.dead[:25]],
               refs={"rules": [r.id for r in c.dead]})
+    wrong = _wrong_dst_intf(c)
+    if wrong:
+        c.add("pol.wrongintf", POL, MINOR,
+              f"{len(wrong)} règle(s) probablement sans effet (destination derrière une autre interface)",
+              "La destination de ces règles appartient au réseau d'une autre interface que celle indiquée dans la règle : "
+              "le pare-feu fait sortir ce trafic par l'autre interface, la règle ne s'applique donc pas. Soit le flux ne "
+              "fonctionne pas, soit une autre règle le laisse passer.",
+              "Règle trompeuse lors des revues ; une correction hâtive de l'interface peut ouvrir un flux oublié.",
+              "Vérifier avec le client si le flux est utilisé ; corriger l'interface de destination ou supprimer la règle.",
+              [f"{c.describe(r)} — destination dans le réseau de « {itf} »" for r, itf in wrong[:25]],
+              refs={"rules": [r.id for r, _ in wrong]})
     known = [r for r in c.active if r.hits is not None and r.action == ALLOW]
     zero = [r for r in known if r.hits == 0]
     stale = [r for r in known if r.hits and _days_since(r.last_hit) is not None and _days_since(r.last_hit) > 90]

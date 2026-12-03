@@ -430,7 +430,8 @@ def test_fortigate_real_structure():
     assert not [i for i in got if i.startswith("pol.shadow")], [f.title for f in a.findings]   # O365 n'est pas masquée
     assert not [f for f in a.findings if f.id.startswith("expo.nat.") and f.severity >= MAJOR]  # RDP limité par la règle 16
     assert "198.51.100.224/28" in " ".join(got["expo.nat.list"].evidence)
-    assert got["pol.inbound.16"].title.startswith("Accès depuis Internet à tous les services")
+    # « ALL » vers une VIP à redirection de port = seul le port publié (RDP), pas « tous les services »
+    assert got["pol.inbound.16"].title.startswith("Accès depuis Internet à Bureau à distance (RDP)")
     assert got["pol.wide.13"].severity == MINOR                                       # LAN -> invités
     adm = [f.title for f in a.findings if f.id.startswith("expo.admin.")]
     assert adm and all("limité" in t and "198.51.100.224/28" in t for t in adm), adm         # local-in « sauf prestataire »

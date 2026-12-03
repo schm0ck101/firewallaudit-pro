@@ -3,6 +3,12 @@
 Notes publiques : uniquement les fonctions de l'application, jamais d'information
 sur les audits, les équipements ou les configurations analysés.
 
+## 1.0.23
+- FortiGate : une règle « tous services » vers des publications à redirection de port n'ouvre que les ports publiés ; le constat nomme désormais le service réellement exposé (Bureau à distance, SSH, enregistreur vidéo…) au lieu de « tous les services ».
+- Objets connectés et caméras publiés sur Internet sans restriction d'adresses (tout Internet ou pays entier) : signalés en majeur, quel que soit le port.
+- Nouveau constat : règles probablement sans effet, dont la destination appartient au réseau d'une autre interface que celle de la règle.
+- Contrôle de cohérence : règle vers des redirections de ports analysée comme « tous les services ».
+
 ## 1.0.22
 - Stormshield : les règles limitées à certains pays (« geo ») sont lues comme telles et non plus comme « tout vers tout » ; elles ne masquent plus les règles suivantes (faux constats « jamais appliquée » et « redondante » supprimés).
 

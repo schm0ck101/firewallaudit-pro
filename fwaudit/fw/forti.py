@@ -143,6 +143,27 @@ def _addr_of(name: str, addrs: dict, groups: dict, depth: int = 0) -> AddrSet:
     return AddrSet(opaque=frozenset([f"{name} ({typ}: {_v(a, 'fqdn') or _v(a, 'country') or ''})".replace(": )", ")")]))
 
 
+def _vip_ports(names: list[str], vips: dict, vgrps: dict) -> SvcSet | None:
+    """Ports internes réellement joignables quand TOUTES les destinations sont des VIP à redirection
+    de port ; None sinon (VIP 1:1, objet d'adresse ordinaire, destination vide)."""
+    out = SvcSet()
+    seen = False
+    for n in names:
+        for m in (_l(vgrps[n], "member") if n in vgrps else [n]):
+            v = vips.get(m)
+            if v is None or _v(v, "portforward") != "enable":
+                return None
+            port = _v(v, "mappedport") or _v(v, "extport")
+            proto = _v(v, "protocol", "tcp").lower()
+            lo, _, hi = port.partition("-")
+            try:
+                out.add(proto if proto in ("tcp", "udp", "sctp") else "tcp", int(lo), int(hi or lo))
+            except ValueError:
+                return None
+            seen = True
+    return out if seen else None
+
+
 def _svc_of(name: str, svcs: dict, groups: dict, depth: int = 0) -> SvcSet:
     if depth > 10:
         return SvcSet(opaque=frozenset([name]))
@@ -325,6 +346,11 @@ def to_model(text: str, source: str = "") -> FwConfig:
                 sv = sv.union(_svc_of(n, svcs, sgrp))
             if _v(p, "service-negate") == "enable":
                 sv = SvcSet(opaque=frozenset(["tout sauf " + ", ".join(r.svc_names)]))
+            # destination = uniquement des VIP à redirection de port : seuls les ports publiés passent,
+            # même si la règle dit « ALL » (le service de la règle s'applique après traduction, au port interne)
+            pf = _vip_ports(r.dst_names, vips, vgrps)
+            if pf is not None and (sv.is_any or sv.covers(pf)):
+                sv = pf
             r.set_svc(sv)
             r.users = _l(p, "users") + _l(p, "groups")
             r.apps = _l(p, "application") + _l(p, "internet-service-name") + _l(p, "internet-service-src-name")

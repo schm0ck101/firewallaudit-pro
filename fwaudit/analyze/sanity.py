@@ -190,6 +190,15 @@ def check(c: Ctx, findings: list[Finding]) -> list[dict]:
                 + " : la note et les constats sont moins fiables qu'à l'habitude.",
                 [c.rlabel(r) for r in bad[:8]] + list(cfg.notes[:4]))
 
+    # 7b. règle d'entrée vers des publications à ports précis, mais jugée sur « tous les services »
+    pf = {n.name for n in cfg.nat if n.ext_ports} | {n.id for n in cfg.nat if n.ext_ports}
+    wide = [r for r in c.active if r.vips and r.svc_set.is_any and all(v in pf for v in r.vips)]
+    if wide:
+        add("chk.vip_ports", "Règle vers des redirections de ports analysée comme « tous les services »",
+            "Ces règles ne visent que des publications à ports précis : seuls ces ports sont réellement ouverts. "
+            "Un constat « tous les services » sur elles est probablement exagéré.",
+            [c.rlabel(r) for r in wide[:8]])
+
     # 8. tests réels lancés depuis un réseau qui ne correspond à aucune interface du pare-feu
     here = c.tests.get("audit_network") or {}
     ran = [k for k in ("egress", "segmentation") if c.tests.get(k)]
